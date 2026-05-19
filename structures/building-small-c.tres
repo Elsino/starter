@@ -1,0 +1,33 @@
+[gd_resource type="Resource" script_class="BuildingData" load_steps=3 format=3 uid="uid://bh65eqgid4kxy"]
+
+[ext_resource type="PackedScene" uid="uid://m74mvao50wnm" path="res://models/building-small-c.glb" id="1_6yyww"]
+[ext_resource type="Script" uid="uid://bx0j65kcufihx" path="res://scripts/building_data.gd" id="2_bdscr"]
+
+[resource]
+script = ExtResource("2_bdscr")
+display_name = "Workshop"
+category = "industrial"
+description = "A workshop that processes raw materials into wood and manufactured goods. Needs electricity and water to operate."
+produces_money = 4.0
+produces_food = 0.0
+produces_wood = 4.0
+produces_happiness = 0.0
+requires_food = 0.0
+requires_wood = 0.0
+requires_money = 0.0
+refund_percent = 0.5
+max_population = 0
+happiness_radius = 0
+happiness_area_bonus = 0.0
+electricity_provides = 0
+water_provides = 0
+electricity_cost = 2
+water_cost = 1
+crime_reduction = 0.0
+education_bonus = 0.0
+health_bonus = 0.0
+produces_goods = 3.0
+requires_goods = 0.0
+model = ExtResource("1_6yyww")
+price = 200
+metadata/_custom_type_script = "uid://bx0j65kcufihx"

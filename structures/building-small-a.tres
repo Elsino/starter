@@ -1,0 +1,33 @@
+[gd_resource type="Resource" script_class="BuildingData" load_steps=3 format=3 uid="uid://cntgl86ianngh"]
+
+[ext_resource type="PackedScene" uid="uid://cnycdi6t5tj01" path="res://models/building-small-a.glb" id="1_v5apy"]
+[ext_resource type="Script" uid="uid://bx0j65kcufihx" path="res://scripts/building_data.gd" id="2_bdscr"]
+
+[resource]
+script = ExtResource("2_bdscr")
+display_name = "Shop"
+category = "commercial"
+description = "A small commercial shop. Requires a steady supply of goods from workshops to stay stocked. Needs electricity and water."
+produces_money = 12.0
+produces_food = 0.0
+produces_wood = 0.0
+produces_happiness = 2.0
+requires_food = 0.0
+requires_wood = 0.0
+requires_money = 0.0
+refund_percent = 0.5
+max_population = 0
+happiness_radius = 2
+happiness_area_bonus = 1.0
+electricity_provides = 0
+water_provides = 0
+electricity_cost = 1
+water_cost = 1
+crime_reduction = 0.0
+education_bonus = 0.0
+health_bonus = 0.0
+produces_goods = 0.0
+requires_goods = 2.0
+model = ExtResource("1_v5apy")
+price = 150
+metadata/_custom_type_script = "uid://bx0j65kcufihx"

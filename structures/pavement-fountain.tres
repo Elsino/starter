@@ -1,0 +1,24 @@
+[gd_resource type="Resource" script_class="BuildingData" load_steps=3 format=3 uid="uid://dqqe3iofnleup"]
+
+[ext_resource type="PackedScene" uid="uid://6v0t536s83vb" path="res://models/pavement-fountain.glb" id="1_r2n53"]
+[ext_resource type="Script" uid="uid://bx0j65kcufihx" path="res://scripts/building_data.gd" id="2_bdscr"]
+
+[resource]
+script = ExtResource("2_bdscr")
+display_name = "Fountain"
+category = "nature"
+description = "A decorative fountain that boosts happiness for residents in the surrounding area."
+produces_money = 0.0
+produces_food = 0.0
+produces_wood = 0.0
+produces_happiness = 5.0
+requires_food = 0.0
+requires_wood = 0.0
+requires_money = 0.0
+refund_percent = 0.3
+max_population = 0
+happiness_radius = 3
+happiness_area_bonus = 2.0
+model = ExtResource("1_r2n53")
+price = 80
+metadata/_custom_type_script = "uid://bx0j65kcufihx"

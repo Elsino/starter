@@ -1,0 +1,34 @@
+[gd_resource type="Resource" script_class="BuildingData" load_steps=3 format=3 uid="uid://cxsfvm6r71n87"]
+
+[ext_resource type="PackedScene" uid="uid://h0vrvst3cumo" path="res://models/building-small-d.glb" id="1_wtr1"]
+[ext_resource type="Script" uid="uid://bx0j65kcufihx" path="res://scripts/building_data.gd" id="2_wtr2"]
+
+[resource]
+script = ExtResource("2_wtr2")
+display_name = "Water Tower"
+category = "service"
+description = "Supplies water to residential and industrial buildings. Required for city growth."
+produces_money = 0.0
+produces_food = 0.0
+produces_wood = 0.0
+produces_happiness = 0.0
+requires_food = 0.0
+requires_wood = 0.0
+requires_money = 1.0
+refund_percent = 0.4
+unlock_population = 0
+max_population = 0
+happiness_radius = 0
+happiness_area_bonus = 0.0
+electricity_provides = 0
+water_provides = 15
+electricity_cost = 1
+water_cost = 0
+crime_reduction = 0.0
+education_bonus = 0.0
+health_bonus = 0.0
+produces_goods = 0.0
+requires_goods = 0.0
+model = ExtResource("1_wtr1")
+price = 350
+metadata/_custom_type_script = "uid://bx0j65kcufihx"

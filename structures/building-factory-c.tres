@@ -1,0 +1,33 @@
+[gd_resource type="Resource" script_class="BuildingData" load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://models/building-factory-c.glb" id="1_facc"]
+[ext_resource type="Script" uid="uid://bx0j65kcufihx" path="res://scripts/building_data.gd" id="2_facc"]
+
+[resource]
+script = ExtResource("2_facc")
+display_name = "Factory C"
+category = "industrial"
+description = "Heavy manufacturing plant. Produces goods and emits smoke during working hours."
+produces_money = 0.0
+produces_food = 0.0
+produces_wood = 0.0
+produces_happiness = -2.0
+requires_food = 0.0
+requires_wood = 0.0
+requires_money = 8.0
+refund_percent = 0.35
+unlock_population = 30
+max_population = 0
+happiness_radius = 4
+happiness_area_bonus = -1.5
+electricity_provides = 0
+water_provides = 0
+electricity_cost = 4
+water_cost = 1
+crime_reduction = 0.0
+education_bonus = 0.0
+health_bonus = -0.5
+produces_goods = 2.0
+requires_goods = 0.0
+model = ExtResource("1_facc")
+price = 600

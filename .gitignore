@@ -1,0 +1,14 @@
+﻿# Godot cache - regenerated automatically, do not commit
+.godot/
+
+# Import metadata - regenerated automatically
+*.import
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Export
+export_presets.cfg
+build/
+export/
