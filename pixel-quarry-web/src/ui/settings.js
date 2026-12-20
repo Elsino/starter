@@ -7,6 +7,7 @@ export const DEFAULTS = {
   mute: { master: false, music: false, sfx: false, dig: false, ore: false, boom: false, ui: false },
   bgMute: true,          // silence when the game is in a background tab
   quality: 'auto',       // auto | high | medium | low
+  artStyle: 'cavern',    // cavern (dark pixel art) | classic
   shake: true,
   particles: 'full',     // off | low | full
   popups: true,

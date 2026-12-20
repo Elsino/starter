@@ -27,7 +27,7 @@ const VERT = /* glsl */`
 const FRAG = /* glsl */`
   precision highp float; precision highp int; precision highp usampler2D;
   uniform sampler2D map, mapL, mapR, mapU, mapD, mapUL, wearMap, palette, surf, detailMap;
-  uniform vec2 origin; uniform float time, detail; uniform vec2 night;   // night: darkness 0..1, rain 0..1
+  uniform vec2 origin; uniform float time, detail, style; uniform vec2 night;   // night: darkness 0..1, rain 0..1; style 1 = cavern pixel art
   uniform vec4 lights[8]; uniform vec3 lightCol[8];                      // flying balls light the rock: x, y, radius, strength
   in vec2 vWorld; out vec4 outColor;
 
@@ -127,6 +127,32 @@ const FRAG = /* glsl */`
     return mix(mix(a, b, 0.18 + 0.82 * d.b), k, d.a);
   }
 
+  // ---------- cavern style: chunky pixel art, marbled rock in three tones, dithered ----------
+  const float APX = 2.0;                          // one art pixel = 2×2 field pixels (8×8 per block)
+  float vnoise(vec2 x) {
+    vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+  }
+  float marble(vec2 p) {
+    vec2 w = vec2(vnoise(p * 0.011), vnoise(p * 0.011 + 17.3));
+    return vnoise(p * 0.03 + w * 3.2) * 0.62 + vnoise(p * 0.085 + w * 1.7 + 40.0) * 0.38;
+  }
+  float bayer4(vec2 a) {
+    ivec2 i = ivec2(mod(a, 4.0));
+    int b[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+    return float(b[i.y * 4 + i.x]) / 16.0;
+  }
+  // dark, base and light tone of each plain rock
+  void cavernTones(int t, float id, out vec3 d, out vec3 m, out vec3 l) {
+    if (t == 1)       { d = vec3(0.13, 0.08, 0.06); m = vec3(0.30, 0.19, 0.12); l = vec3(0.50, 0.36, 0.23); }   // soil
+    else if (t == 2)  { d = vec3(0.24, 0.10, 0.08); m = vec3(0.48, 0.23, 0.15); l = vec3(0.74, 0.47, 0.33); }   // clay
+    else if (t == 3)  { d = vec3(0.08, 0.11, 0.17); m = vec3(0.22, 0.30, 0.40); l = vec3(0.58, 0.70, 0.80); }   // slate, icy veins
+    else if (t == 4)  { d = vec3(0.04, 0.10, 0.10); m = vec3(0.12, 0.25, 0.24); l = vec3(0.40, 0.58, 0.50); }   // deep green rock
+    else if (t == 10) { d = vec3(0.40, 0.31, 0.19); m = vec3(0.62, 0.50, 0.32); l = vec3(0.84, 0.74, 0.53); }   // sand
+    else if (id > 8.5){ d = vec3(0.07, 0.06, 0.06); m = vec3(0.20, 0.18, 0.16); l = vec3(0.36, 0.32, 0.28); }   // rubble
+    else              { d = vec3(0.14, 0.13, 0.13); m = vec3(0.32, 0.30, 0.28); l = vec3(0.52, 0.49, 0.45); }   // gravel
+  }
+
   vec3 depthGrade(vec3 c, float y) {
     c *= mix(1.0, 0.84, smoothstep(400.0, 4600.0, y));
     c *= mix(vec3(1.0), vec3(0.9, 0.97, 1.1), smoothstep(1700.0, 2600.0, y) * (1.0 - smoothstep(4200.0, 4700.0, y)));
@@ -144,6 +170,9 @@ const FRAG = /* glsl */`
     if (r > 0.002) {
       // ---------- front face: a cut block of real-looking rock ----------
       float id = floor(r * 255.0 + 0.5);
+      vec2 pr = p;                                     // the real position (screen derivatives come from it)
+      bool pix = style > 0.5;
+      if (pix) { p = (floor(p / APX) + 0.5) * APX; lc = ivec2(floor(p) - origin); }  // cavern style: everything snaps to chunky art pixels
       if (liquid(id)) {
         // ---------- water and lava: a flat, moving surface you can see into ----------
         vec2 bl = mod(p, 16.0);
@@ -151,7 +180,7 @@ const FRAG = /* glsl */`
         float above = floor(rawId(top) * 255.0 + 0.5), above2 = floor(rawId(top - ivec2(0, 16)) * 255.0 + 0.5);
         bool surface = above != id;
         float s = surface ? bl.y : above2 != id ? 16.0 + bl.y : 32.0 + bl.y;   // depth below the surface
-        vec2 dgx = dFdx(p) * TEX, dgy = dFdy(p) * TEX;
+        vec2 dgx = dFdx(pr) * TEX, dgy = dFdy(pr) * TEX;
         bool lava = id > 15.5;
         if (surface && above < 0.5) {                                    // open surface: waves, and air above them
           float wave = 1.6 + 0.9 * sin(p.x * 0.21 + time * (lava ? 1.2 : 2.6)) + 0.5 * sin(p.x * 0.63 - time * (lava ? 0.9 : 1.9));
@@ -202,9 +231,9 @@ const FRAG = /* glsl */`
       // finds and special blocks keep their own patch so each reads as one object
       bool plain = (t >= 1 && t <= 4) || t == 10 || t == 11;
       vec2 q = plain ? p * TEX : bl * TEX + floor(vec2(bh, bh2) * 8.0) * 64.0;
-      vec2 dgx = dFdx(p) * TEX, dgy = dFdy(p) * TEX;
+      vec2 dgx = dFdx(pr) * TEX, dgy = dFdy(pr) * TEX;
       float fp = max(1.0, max(length(dgx), length(dgy)));
-      float px = fwidth(p.x), far = smoothstep(0.7, 3.0, px);   // world pixels per screen pixel: fade fine detail when zoomed out
+      float px = fwidth(pr.x), far = smoothstep(0.7, 3.0, px);   // world pixels per screen pixel: fade fine detail when zoomed out
       vec4 d0 = tex(t, q, dgx, dgy);
       // bumps from the height map (sampled one footprint apart, so they fade out smoothly when zoomed out)
       float hx = tex(t, q + vec2(fp, 0.0), dgx, dgy).r, hy = tex(t, q + vec2(0.0, fp), dgx, dgy).r;
@@ -220,6 +249,7 @@ const FRAG = /* glsl */`
       float seam = mix(smoothstep(0.0, max(0.7, px), min(min(bl.x, e1.x), min(bl.y, e1.y))), 1.0, 0.75 * far);
       float openNear = max(max(open.x, open.y), max(open.z, open.w));
       if (plain) seam = mix(seam, 1.0, 0.65 * (1.0 - openNear));               // joints inside solid rock stay quiet
+      if (pix && plain) { bump = vec2(0.0); ch = vec2(0.0); dome = vec2(0.0); seam = 1.0; }   // no tiles: one mass of rock
       vec3 n = normalize(vec3(dome.x - ch.x - bump.x, dome.y - ch.y - bump.y, 1.0));
       vec3 L = normalize(LIGHT), Hv = normalize(L + vec3(0.0, 0.0, 1.0));
       float diff = max(dot(n, L), 0.0);
@@ -239,6 +269,21 @@ const FRAG = /* glsl */`
         c = mix(c, c * warm * 1.6, 0.12 * smoothstep(0.55, 0.95, st));       // the light bands carry a mineral tint
         c *= 0.97 + 0.06 * bh;                                                // only a whisper of per-block difference
       } else c *= (0.92 + 0.16 * bh) * mix(vec3(1.05, 0.99, 0.93), vec3(0.95, 1.0, 1.06), bh2);
+      float pixRim = 0.0;
+      if (pix && plain) {
+        vec2 ap = floor(p / APX);
+        vec3 tD, tM, tL; cavernTones(t, id, tD, tM, tL);
+        float v = marble(p) + (bayer4(ap) - 0.5) * 0.05 * (1.0 - far);
+        c = v < 0.40 ? tD : v < 0.6 ? tM : tL;
+        if (v > 0.6 && v < 0.64) c = mix(tM, tL, 0.5);                                       // a soft step into the light veins
+        c *= 0.96 + 0.08 * hash(ap * 1.3);                                                      // grain, one art pixel at a time
+        // the edge that faces open space: a bright frosty rim of 1 to 2 art pixels, ragged, with a dark line behind it
+        vec4 dOpen = mix(vec4(99.0), vec4(bl.x, e1.x, bl.y, e1.y), open);
+        float eo = min(min(dOpen.x, dOpen.y), min(dOpen.z, dOpen.w));
+        float jit = APX * step(0.62, vnoise(p * 0.07 + 3.7));                                 // now and then a second pixel: ragged in long runs
+        if (eo < APX + jit) { pixRim = 1.0; c = mix(tL, vec3(0.9, 0.95, 1.0), t == 3 ? 0.45 : 0.18); }
+        else if (eo < APX * 2.0 + jit) c = mix(c, tD, 0.4);
+      }
       float specK = t == 6 ? 0.25 + 0.9 * d0.a : t == 4 ? 0.05 + 0.4 * d0.a : t == 2 ? 0.1 : t == 3 ? 0.08 + 0.12 * d0.a : 0.05;
       float shin = t == 6 ? 46.0 : 20.0;
       bool glow = emissive(id);
@@ -337,7 +382,7 @@ const FRAG = /* glsl */`
         float stage = ceil(w * 7.0) / 7.0, grow = 1.0 - 0.5 * fl;
         c *= 1.0 - 0.25 * stage;
         vec2 cq = bl - (vec2(5.0) + 6.0 * vec2(bh2, bh));
-        float aa = max(fwidth(p.x), 0.03), crackA = 0.0, rimA = 0.0;
+        float aa = pix ? 0.02 : max(fwidth(pr.x), 0.03), crackA = 0.0, rimA = 0.0;
         int rays = 3 + int(stage * 4.0);
         for (int i = 0; i < 7; i++) {
           if (i >= rays) break;
@@ -352,6 +397,7 @@ const FRAG = /* glsl */`
           float len = stage * (8.0 + 8.0 * hash(bIdx + fi * 5.3)) * grow;
           float tip = smoothstep(len, len - 1.5, along) * step(-0.5, along);
           float dist = abs(across - jag), th = 0.25 + 0.4 * stage * (1.0 - clamp(along / len, 0.0, 1.0));
+          if (pix) th = max(th, APX * 0.55);                                                  // pixel art: cracks one art pixel wide, never dashes
           crackA = max(crackA, tip * (1.0 - smoothstep(th - aa, th + aa, dist)));
           rimA = max(rimA, tip * (1.0 - smoothstep(th + 0.5 - aa, th + 1.1 + aa, dist)));
         }
@@ -363,7 +409,15 @@ const FRAG = /* glsl */`
 
       vec3 col;
       if (glow) col = c * (0.78 + 0.3 * diff) + pow(max(dot(n, Hv), 0.0), 30.0) * 0.25;
-      else {
+      else if (pix) {
+        // cavern light: dim and cool everywhere, bright where a ball or a blast lights it
+        float amb = mix(0.95, 0.62, smoothstep(250.0, 2600.0, p.y));
+        col = c * amb * (0.55 + 0.55 * diff) * mix(1.0, 0.75 + 0.5 * ao, plain ? 0.0 : 1.0);
+        col += pow(max(dot(n, Hv), 0.0), shin) * specK * 0.6 * (plain ? 0.0 : 1.0);
+        col = depthGrade(col, p.y);
+        col += c * ballLight(p, vec3(0.0, 0.0, 1.0)) * 1.6 * (1.0 + pixRim);
+        col += pixRim * c * 0.12;
+      } else {
         col = c * (0.34 * ao + 0.9 * diff);
         col += pow(max(dot(n, Hv), 0.0), shin) * specK * (t == 6 ? mix(vec3(1.0), c * 1.6, 0.5) : vec3(1.0));
         col = depthGrade(col, p.y);
@@ -385,7 +439,7 @@ const FRAG = /* glsl */`
       float fogK = fogLevel(p);
       if (fogK > 0.0) {
         float lumF = dot(col, vec3(0.3, 0.55, 0.15));
-        col = mix(col, mix(vec3(lumF), col, 0.45) * vec3(0.26, 0.29, 0.36), fogK * 0.93);
+        col = mix(col, mix(vec3(lumF), col, 0.45) * (pix ? vec3(0.22, 0.24, 0.32) : vec3(0.26, 0.29, 0.36)), fogK * (pix ? 0.9 : 0.93));
       }
       // night and rain near the surface: darker, bluer, wet
       float sk = smoothstep(430.0, 170.0, p.y);
@@ -399,6 +453,17 @@ const FRAG = /* glsl */`
 
     // ---------- air: side wall, then shadow ----------
     bool sky = cell.y < texelFetch(surf, ivec2(int(cell.x), 0), 0).r * 255.0;
+    if (style > 0.5) {                                              // cavern style: no side wall, a stepped pixel shadow
+      if (sky) discard;
+      vec2 cq = (floor(cell / APX) + 0.5) * APX;
+      for (int k = 1; k <= 6; k++) {
+        float hr = rawId(ivec2(floor(cq - DIR * float(k) * APX) - origin));
+        if (hr <= 0.002 || liquid(floor(hr * 255.0 + 0.5))) continue;
+        outColor = vec4(0.0, 0.0, 0.0, 0.66 * (1.0 - float(k - 1) / 6.0));
+        return;
+      }
+      discard;
+    }
     int last = sky ? SIDE : SIDE + SHADOW;
     for (int k = 1; k <= SIDE + SHADOW; k += k <= SIDE ? 1 : 2) {     // the shadow is soft: every other step is enough
       if (k > last) break;
@@ -740,6 +805,7 @@ export class View {
     this.lightOn = true;
     this.lightPick = new Int32Array(8); this.lightD = new Float32Array(8);
     this.detail = { value: 1 };
+    this.style = { value: 1 };     // 1 = cavern pixel art, 0 = classic
 
     // bake the surface detail atlas once
     const detailRT = new THREE.WebGLRenderTarget(2048, 1536, {
@@ -792,7 +858,7 @@ export class View {
           mapUL: { value: at(-1, -1, (x, y) => (y < 0 ? airTex : rockTex)) },
           wearMap: { value: this.wearTex[ci] }, palette: { value: palette }, surf: { value: surfTex },
           detailMap: { value: detailRT.texture },
-          origin: { value: new THREE.Vector2(cx * CS, cy * CS) }, time: this.time, detail: this.detail, night: this.back.night,
+          origin: { value: new THREE.Vector2(cx * CS, cy * CS) }, time: this.time, detail: this.detail, style: this.style, night: this.back.night,
           lights: this.lights, lightCol: this.lightCol,
         },
       });

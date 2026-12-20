@@ -572,6 +572,7 @@ export class Game {
       f.caveIns.length = 0;
       f.settle();
       if (f.landed.length) { this.notices.push({ type: 'rubble', pts: f.landed.slice(0, 24) }); f.landed.length = 0; }
+      if (f.steam.length) { this.notices.push({ type: 'steam', pts: f.steam.slice(0, 30) }); this.stats.steam = (this.stats.steam || 0) + f.steam.length / 2; f.steam.length = 0; }
       this.stats.flowed += f.moved - m0;
     }
     if (f.coreReached && !this.wonAt) this.wonAt = this.time;

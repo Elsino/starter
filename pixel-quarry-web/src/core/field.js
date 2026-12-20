@@ -2,7 +2,7 @@
 // Every pixel of a block holds the same material; health and cracks are kept per block,
 // so a block cracks bit by bit and then breaks out whole.
 import { W, H, CS, SHIFT, MASK, CX, CY, BLOCK, BSHIFT, BPC, BW, BH } from '../config.js';
-import { AIR, BEDROCK, TNT, CORE, GATE, SEAL, FALLS, SAND, RUBBLE, SPAN, blockHp, isFluid, gateAtRow, FINDS } from './materials.js';
+import { AIR, BEDROCK, TNT, CORE, GATE, SEAL, FALLS, SAND, RUBBLE, WATER, LAVA, STONE, SPAN, blockHp, isFluid, gateAtRow, FINDS } from './materials.js';
 import { SPREAD } from './generator.js';
 
 const MAX_EVENTS = 6000;
@@ -47,6 +47,7 @@ export class Field {
     this.loose = new Set();    // slab blocks falling right now (block index)
     this.caveIns = [];         // this step: x, y, blocks
     this.landed = [];          // slabs that hit the ground this step: x, y
+    this.steam = [];           // water that boiled away this step (lava, blasts): x, y
     this.noStress = false;
   }
 
@@ -88,6 +89,51 @@ export class Field {
       this.caveIns.push((c0 + fall / 2) * BLOCK, r * BLOCK + BLOCK / 2, fall);
       // now and then the rock above lets go too: small chains, never the whole ceiling
       if (rand() < 0.3) this.stress.add(r * BW + Math.round(c0 + fall / 2));
+    }
+  }
+
+  /** Lava at (bx, by) next to water turns into rock; the water next to it boils off as steam. */
+  quench(bx, by) {
+    let hit = false;
+    for (const [dx, dy] of [[0, -1], [-1, 0], [1, 0], [0, 1]]) {
+      const x = bx + dx, y = by + dy;
+      if (x < 1 || x >= BW - 1 || y < 0 || y >= BH || this.block(x, y) !== WATER) continue;
+      this.setBlock(x, y, AIR, 0); this.wake(x, y); hit = true;
+    }
+    if (!hit) return false;
+    this.setBlock(bx, by, STONE, blockHp(STONE, by * BLOCK + BLOCK / 2));
+    this.wake(bx, by);
+    this.steam.push(bx * BLOCK + BLOCK / 2, by * BLOCK + BLOCK / 2);
+    return true;
+  }
+
+  /** Overwrites block (bx, by) with material id and health hp (no event, no coins). */
+  setBlock(bx, by, id, hp) {
+    const c = this.chunkOf(bx, by), m = this.mat[c.ci];
+    const rows = Math.min(BLOCK, H - c.y0);
+    for (let y = 0; y < rows; y++) m.fill(id, c.p + (y << SHIFT), c.p + (y << SHIFT) + BLOCK);
+    this.hp[c.ci][c.bi] = hp; this.wear[c.ci][c.bi] = 0;
+    this.touched[c.ci] = 1; this.markDirty(c.ci); this.markWear(c.ci);
+  }
+
+  /** A blast shoves the liquid around it outward and up, and boils some of the water close to it. */
+  splashBlast(cx, cy, r) {
+    const bx0 = Math.max(1, Math.floor((cx - r) / BLOCK)), bx1 = Math.min(BW - 2, Math.floor((cx + r) / BLOCK));
+    const by0 = Math.max(0, Math.floor((cy - r) / BLOCK)), by1 = Math.min(BH - 1, Math.floor((cy + r) / BLOCK));
+    for (let by = by0; by <= by1; by++) for (let bx = bx0; bx <= bx1; bx++) {
+      const id = this.block(bx, by);
+      if (!isFluid(id)) continue;
+      const dx = (bx + 0.5) * BLOCK - cx, dy = (by + 0.5) * BLOCK - cy, d = Math.hypot(dx, dy);
+      if (d > r) continue;
+      if (id === WATER && d < r * 0.45) { this.setBlock(bx, by, AIR, 0); this.steam.push(bx * BLOCK + 8, by * BLOCK + 8); this.wake(bx, by); continue; }
+      const sx = dx >= 0 ? 1 : -1;
+      for (const [tx, ty] of [[bx + sx, by - 1], [bx + sx, by], [bx, by - 1], [bx + 2 * sx, by - 1]]) {
+        if (tx < 1 || tx >= BW - 1 || ty < 0 || this.block(tx, ty) !== AIR) continue;
+        this.swap(bx, by, tx, ty);
+        const c = this.chunkOf(tx, ty); this.hp[c.ci][c.bi] = SPREAD;
+        this.active.add(ty * BW + tx); this.wake(bx, by);
+        break;
+      }
     }
   }
 
@@ -212,6 +258,8 @@ export class Field {
       if (!FALLS[id] && !isFluid(id)) continue;
       const below = by + 1 < BH ? this.block(bx, by + 1) : BEDROCK;
       let tx = -1, ty = by;
+      // lava touching water: the lava sets into rock and the water boils away
+      if (id === LAVA && this.quench(bx, by)) continue;
       if (below === AIR || (FALLS[id] && isFluid(below))) { tx = bx; ty = by + 1; }
       else if (id === SAND || isFluid(id)) {
         this.flip = (Math.imul(this.flip || 1, 1103515245) + 12345) >>> 0;   // seeded, so a run replays exactly
@@ -220,10 +268,17 @@ export class Field {
           const sx = bx + dx;
           if (sx < 1 || sx >= BW - 1) continue;
           if (this.block(sx, by) !== AIR) continue;
-          if (this.block(sx, by + 1) === AIR) { tx = sx; ty = by + 1; break; } // slide down a slope
-          if (isFluid(id)) {                                                // liquids spread sideways
-            const c = this.chunkOf(bx, by);
-            if (this.hp[c.ci][c.bi] > 0) { this.hp[c.ci][c.bi]--; tx = sx; ty = by; break; }
+          if (by + 1 < BH && this.block(sx, by + 1) === AIR) { tx = sx; ty = by + 1; break; } // slide down a slope
+        }
+        if (tx < 0 && isFluid(id)) {
+          // liquids flow sideways: a block with liquid on top of it is pushed out (so pools level out),
+          // a block on the surface wanders a few steps and then lies still
+          const pressed = by > 0 && isFluid(this.block(bx, by - 1));
+          const c = this.chunkOf(bx, by);
+          for (const dx of [d, -d]) {
+            const sx = bx + dx;
+            if (sx < 1 || sx >= BW - 1 || this.block(sx, by) !== AIR) continue;
+            if (pressed || this.hp[c.ci][c.bi] > 0) { if (!pressed) this.hp[c.ci][c.bi]--; tx = sx; ty = by; break; }
           }
         }
       }
@@ -244,6 +299,12 @@ export class Field {
     this.ready[ci] = 1;
     this.markDirty(ci);
     this.markWear(ci);
+    // liquids start moving as soon as their rock exists: no water left hanging over a cave
+    const bx0 = (ci % CX) * BPC, by0 = ((ci / CX) | 0) * BPC;
+    for (let by = by0; by < by0 + BPC && by < BH; by++) for (let bx = bx0; bx < bx0 + BPC && bx < BW; bx++) {
+      const c = this.chunkOf(bx, by);
+      if (isFluid(mat[c.p])) this.active.add(by * BW + bx);
+    }
   }
 
   markWear(ci) {
@@ -362,6 +423,7 @@ export class Field {
    *  Calls onBreak(id, y) for every block that breaks. Chains into other TNT. */
   explode(cx, cy, r, power, onBreak) {
     this.blastLog.push(cx, cy, r);
+    this.splashBlast(cx, cy, r * 1.3);
     const r2 = r * r;
     const bx0 = Math.floor((cx - r) / BLOCK), bx1 = Math.floor((cx + r) / BLOCK);
     const by0 = Math.floor((cy - r) / BLOCK), by1 = Math.floor((cy + r) / BLOCK);
@@ -375,7 +437,7 @@ export class Field {
     }
   }
 
-  clearEvents() { this.eventCount = 0; this.blastLog.length = 0; this.caveIns.length = 0; this.landed.length = 0; }
+  clearEvents() { this.eventCount = 0; this.blastLog.length = 0; this.caveIns.length = 0; this.landed.length = 0; this.steam.length = 0; }
 }
 
 export { CS };

@@ -45,6 +45,14 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
 - **Cave-ins**: rock is rigid, but a ceiling that hangs over a gap wider than its rock can span (soil 3 blocks,
   clay 4, mantle 5 to 6) or rests on a badly cracked block breaks loose, falls as a slab and lands as rubble
   that you dig out again (quick to break, pays little). Chains are small and rare
+- **Liquids**: water and lava fall, slide and flow sideways; water with more water on top is pushed out, so
+  pools level out and pour into any tunnel you open. Balls and every other shot lose most of their speed when
+  they hit a liquid and drift slowly through it (lava also melts them). Lava touching water sets into rock with
+  a burst of steam; blasts shove liquid outward and boil the water close to them; falling slabs and sand push
+  water out of their way
+- **Art style** (Settings, Graphics): Cavern (default) is dark pixel art: chunky art pixels, marbled rock in three
+  tones per layer, no tile seams inside rock, a bright ragged rim where rock meets open space, a deep fog of war,
+  a dark cave backdrop and light that comes from your balls and blasts. Classic is the earlier bright look
 - Wavy layers, harder pockets, caves, copper/silver/gold/diamond ore, TNT blocks
 - **Treasure chests** (coins) and **power crystals** (a frenzy of double damage); **combos** for
   breaking many blocks quickly, with a bonus at each milestone
@@ -240,8 +248,8 @@ npm test                              # unit tests
 node tools/balance-scenarios.mjs 90 3 # 5 bot profiles x 3 seeds
 node tools/weapon-bench.mjs           # weapon efficiency
 ```
-Last scenario run (median minutes to the core): baseline 42, drill-heavy 31, bomb-heavy 42, auto 47, casual 58;
-every bot won, the longest gap between floors was 6 to 9 minutes.
+Last scenario run (median minutes to the core): baseline 39, drill-heavy 31, bomb-heavy 37, auto 52, casual 50;
+every bot won, the longest gap between floors was 5 to 9 minutes.
 
 `balance.mjs` prints coins, blocks mined, deepest point and upgrade levels each minute. Change numbers in
 `src/core/economy.js` (`UPGRADES`, `recompute()`), block health and value in `src/core/materials.js` (`blockHp`, `depthValue`), then run it again.

@@ -517,6 +517,9 @@ async function start(hotData = {}) {
     document.body.classList.toggle('ui-scaled', st.uiScale !== 100);
     document.body.classList.toggle('calm', st.reduceMotion);
     view.setQuality(st.quality);
+    const cavern = st.artStyle !== 'classic';
+    view.style.value = cavern ? 1 : 0; view.back.dim.value = cavern ? 1 : 0;
+    document.body.classList.toggle('classic-art', !cavern);
     view.particles = ({ off: 0, low: 0.35, full: 1 }[st.particles] ?? 1) * view.fxBudget; // the quality preset caps particles too
     view.back.weather = st.weather;
     fpsEl.hidden = !st.fps;
@@ -703,6 +706,9 @@ async function start(hotData = {}) {
         }
         if (view.shakeOn) view.shake = Math.max(view.shake, 0.25 + 0.06 * n.n);
         if (view.particles) view.burst(n.x, n.y, [0.55, 0.5, 0.45], Math.min(30, 6 + 3 * n.n));
+      } else if (n.type === 'steam') {
+        if (splashWait <= 0) { splashSound(true); splashWait = 0.12; }
+        if (view.particles) for (let k = 0; k < n.pts.length; k += 2) view.burst(n.pts[k], n.pts[k + 1], [0.85, 0.9, 0.95], 6);
       } else if (n.type === 'rubble') {
         if (view.particles) for (let k = 0; k < n.pts.length; k += 6) view.burst(n.pts[k], n.pts[k + 1] + 6, [0.5, 0.46, 0.42], 5);
       } else if (n.type === 'cleared') {

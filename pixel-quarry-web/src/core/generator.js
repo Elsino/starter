@@ -7,7 +7,7 @@ import {
 } from './materials.js';
 
 const LAYER_MATS = [TOPSOIL, CLAY, STONE, DEEP, MAGMA];
-export const SPREAD = 10; // sideways steps a liquid block may take before it settles
+export const SPREAD = 30; // sideways steps a liquid block on the surface may wander before it lies still
 
 export class Generator {
   /** ex: an expedition's terrain changes (see EXPEDITIONS in progress.js): cave, tnt, ore, crystal, fossil, lava */

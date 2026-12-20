@@ -95,9 +95,9 @@ export class Balls {
           vx += (dx / d) * 1500 * dt; vy += (dy / d) * 1500 * dt - g * 0.6;
         }
       }
-      if (this.wet[i]) { // liquids slow balls down; lava also melts them
-        const k = this.wet[i] === LAVA ? 0.9 : 0.94;
-        vx *= k; vy = vy * k - g * 0.55;
+      if (this.wet[i]) { // liquids slow everything down a lot (they float up slowly); lava also melts them
+        const k = this.wet[i] === LAVA ? 0.89 : 0.94;
+        vx *= k; vy = vy * k - g * 0.62;
         if (this.wet[i] === LAVA) energy -= 40 * dt;
       }
       let sp = Math.hypot(vx, vy);
@@ -128,6 +128,7 @@ export class Balls {
         }
         if (liquid !== this.wet[i]) {
           if (liquid && this.splashes.length < 120) this.splashes.push(nx, ny, liquid);
+          if (liquid && !this.wet[i]) { vx *= 0.7; vy *= 0.6; sp *= 0.7; } // hitting the surface: most of the speed is gone at once
           this.wet[i] = liquid;
         }
         if (solid === 0) { px = nx; py = ny; continue; }

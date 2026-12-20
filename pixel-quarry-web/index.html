@@ -159,6 +159,7 @@ body.ui-scaled #bar,body.ui-scaled #tools,body.ui-scaled #weapons,body.ui-scaled
 .up{position:relative}.up[hidden],.grp[hidden],.paths[hidden],#digHint[hidden]{display:none!important}
 .up.rec{border-color:#7ff0c8!important;box-shadow:0 0 0 1px #7ff0c8,0 0 14px rgba(127,240,200,.35)}
 .up.rec::after{content:"Best next";position:absolute;top:-8px;right:8px;font:800 10px Nunito,sans-serif;background:#7ff0c8;color:#0b2a22;border-radius:6px;padding:1px 6px}
+body:not(.classic-art) #vignette{background:radial-gradient(ellipse 75% 70% at 50% 48%,rgba(0,0,0,0) 42%,rgba(2,3,8,.55) 78%,rgba(2,3,8,.85) 100%)}
 #digHint{position:absolute;z-index:6;pointer-events:none;transform:translate(-50%,-50%);display:grid;justify-items:center;gap:8px;font:20px "Lilita One",sans-serif;color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.5),0 0 12px rgba(0,0,0,.6)}
 #digHint i{width:46px;height:46px;border-radius:50%;border:3px solid #ffd34d;box-shadow:0 0 18px rgba(255,211,77,.6);animation:digPulse 1.2s ease-out infinite}
 @keyframes digPulse{0%{transform:scale(.6);opacity:1}100%{transform:scale(1.5);opacity:0}}
@@ -441,7 +442,7 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
   <div id="weapons" role="radiogroup" aria-label="Weapon"></div>
   <div id="lens" hidden><span id="lensZoom">×6</span></div>
   <div id="toast" hidden></div>
-  <div id="digHint" hidden aria-hidden="true"><i></i><span>Tap anywhere to dig</span></div>
+<div id="digHint" hidden aria-hidden="true"><i></i><span>Tap anywhere to dig</span></div>
   <div id="saved" hidden>Saved</div>
   <div id="fps" hidden></div>
   <div id="tools" role="toolbar" aria-label="Game tools">
@@ -544,6 +545,8 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
         <button id="audioReset" class="ghost" type="button">Reset audio to defaults</button>
       </section>
       <section id="tab-graphics" role="tabpanel" aria-labelledby="t-graphics" hidden>
+        <div class="set-row"><span><b>Art style</b><small>Cavern: dark pixel art lit by your balls. Classic: the earlier bright look</small></span>
+          <div class="seg" data-set="artStyle" role="group" aria-label="Art style"><button type="button" data-v="cavern">Cavern</button><button type="button" data-v="classic">Classic</button></div></div>
         <div class="set-row"><span><b>Quality</b><small>Auto lowers the resolution when frames get slow</small></span>
           <div class="seg" data-set="quality" role="group" aria-label="Quality"><button type="button" data-v="auto">Auto</button><button type="button" data-v="high">High</button><button type="button" data-v="medium">Medium</button><button type="button" data-v="low">Low</button></div></div>
         <div class="set-row"><span><b>Particles</b><small>Dust, debris and flashes</small></span>

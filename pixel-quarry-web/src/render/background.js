@@ -40,7 +40,7 @@ const WALL_VERT = /* glsl */`
 export const NL = 22, NP = 6; // lights (balls, laser hits, the pointer) and shockwaves the backdrop reacts to
 const WALL_FRAG = /* glsl */`
   precision highp float;
-  uniform sampler2D map, nearMap, farMap; uniform float time;
+  uniform sampler2D map, nearMap, farMap; uniform float time, dim;   // dim 1: the dark cavern style
   uniform vec3 cam;                       // camera x, y and zoom
   uniform vec4 lights[${NL}];             // x, y, radius, strength
   uniform vec4 pulses[${NP}];             // x, y, age (s), blast radius
@@ -54,6 +54,7 @@ const WALL_FRAG = /* glsl */`
   vec2 uvAt(vec2 q) { return vec2(q.x / FIELD.x, 1.0 - q.y / FIELD.y); }
   void main() {
     vec2 p = vec2(vWorld.x, -vWorld.y);
+    if (dim > 0.5) p = (floor(p / 2.0) + 0.5) * 2.0;     // chunky art pixels, like the rock
     float under = smoothstep(215.0, 280.0, p.y);
     // parallax: the cave behind the holes is deep; layers further back move slower
     float par = smoothstep(240.0, 380.0, p.y) * smoothstep(0.25, 0.7, cam.z);
@@ -104,8 +105,10 @@ const WALL_FRAG = /* glsl */`
     float behind = texture(nearMap, uvAt(qn + normalize(Ld + 1e-4) * 4.0)).a;
     float rim = max(nr.a - behind, 0.0) * min(Ls * 1.5, 1.6);
     c = mix(c, nr.rgb * (1.0 + Ls * 1.2) + glow * rim * 0.9, nr.a);
+    // the cavern style: the back of the cave sinks into the dark, and lights carry further
+    c = mix(c, vec3(dot(c, vec3(0.3, 0.5, 0.2))) * vec3(0.7, 0.8, 1.0), 0.45 * dim * under) * (1.0 - 0.72 * dim * under);
     // the light itself, the blast flash
-    c += (c * 1.4 + glow * 0.07) * Ls;
+    c += (c * (1.4 + 2.2 * dim) + glow * 0.07) * Ls;
     c += glow * flash * under;
 
     // glowing motes that drift, twinkle and scatter away from balls
@@ -467,11 +470,12 @@ export function makeBackground(gen, seed, skyAbove) {
     rim: ['rgba(140,225,255,', 'rgba(230,140,255,', 'rgba(120,255,180,', 'rgba(150,160,255,', 'rgba(255,160,70,', 'rgba(255,245,200,'],
   });
   const lights = new Float32Array(NL * 4), pulses = new Float32Array(NP * 4), cam = { value: new THREE.Vector3(W / 2, 400, 1) };
+  const dim = { value: 1 };
   // depth-tested: the view first marks solid rock in the depth buffer, so the GPU skips this
   // (expensive) shader for every pixel that is hidden behind rock anyway
   const wall = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3, transparent: true, depthTest: true, depthWrite: false,
-    uniforms: { map: { value: wallTex }, nearMap: { value: nearMap }, farMap: { value: farMap }, time, cam,
+    uniforms: { map: { value: wallTex }, nearMap: { value: nearMap }, farMap: { value: farMap }, time, cam, dim,
       lights: { value: lights }, pulses: { value: pulses } },
     vertexShader: WALL_VERT, fragmentShader: WALL_FRAG,
   }));
@@ -572,7 +576,7 @@ export function makeBackground(gen, seed, skyAbove) {
 
   const span = W + 3000;
   return {
-    group, lights, pulses, night, weather: true,
+    group, lights, pulses, night, dim, weather: true,
     update(t, camX, camY = 400, zoom = 1) {
       time.value = t;
       cam.value.set(camX, camY, zoom);
