@@ -1,0 +1,16 @@
+{
+  "name": "pixel-quarry-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Pixel Quarry: an incremental digging game in three.js",
+  "scripts": {
+    "serve": "python3 -m http.server 8000",
+    "balance": "node tools/balance.mjs 30",
+    "build:single": "node tools/build-single.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "three": "0.187.0"
+  }
+}

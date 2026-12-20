@@ -1,0 +1,35 @@
+// Headless balance run: a simple bot plays the game in Node, no browser needed.
+// Usage: node tools/balance.mjs [minutes=20] [seed=20261220]
+import { Game } from '../src/core/game.js';
+import { UPGRADES } from '../src/core/economy.js';
+import { DT, W, HOLD_RATE } from '../src/config.js';
+
+const minutes = Number(process.argv[2] || 20);
+const seed = Number(process.argv[3] || 20261220);
+const g = new Game(seed);
+let t0 = Date.now();
+g.generateAll();
+console.log(`generated 10M pixels in ${Date.now() - t0} ms`);
+
+t0 = Date.now();
+let dropTimer = 0, column = W / 2, buys = 0, maxBalls = 0;
+console.log('min  coins      mined   deepest  balls  upgrades');
+for (let step = 0, end = (minutes * 60) / DT; step < end; step++) {
+  // Bot: holds the button at one column, moving to a new column every 20 s, buys the cheapest upgrade.
+  if (step % (20 / DT) === 0) column = 60 + g.rand() * (W - 120);
+  dropTimer += DT * HOLD_RATE;
+  while (dropTimer >= 1) { dropTimer--; g.drop(column + (g.rand() - 0.5) * 30); }
+  if (step % 30 === 0) {
+    const options = UPGRADES.filter((u) => g.eco.canBuy(u)).sort((a, b) => g.eco.cost(a) - g.eco.cost(b));
+    if (options.length) { g.eco.buy(options[0].id); buys++; }
+  }
+  g.step(DT);
+  g.field.clearEvents();
+  maxBalls = Math.max(maxBalls, g.balls.n);
+  if ((step + 1) % (60 / DT) === 0) {
+    const L = g.eco.level;
+    console.log(`${String((step + 1) * DT / 60).padStart(3)}  ${Math.round(g.eco.coins).toString().padStart(9)}  ${g.field.mined.toString().padStart(9)}  ${String(g.field.deepest).padStart(7)}  ${String(g.balls.n).padStart(5)}  ${Object.values(L).join(',')}`);
+  }
+}
+const secs = (Date.now() - t0) / 1000;
+console.log(`simulated ${minutes} min in ${secs.toFixed(1)} s (${((minutes * 60) / secs).toFixed(0)}× real time), ${buys} purchases, peak balls ${maxBalls}`);
