@@ -197,9 +197,11 @@ export class Game {
     if (!this.props.length) return;
     if ((this.propChk -= dt) > 0) return;
     this.propChk = 0.5;
+    // rock in a chunk that is not built yet (just after loading a save) is not known to be gone: it still holds
+    const f = this.field, holds = (bx, by) => by >= 0 && by < BH && (!f.ready[f.chunkOf(bx, by).ci] || this.propHolds(bx, by));
     for (let i = this.props.length - 1; i >= 0; i--) {
       const p = this.props[i];
-      if (!this.propHolds(p.bx, p.top - 1) || !this.propHolds(p.bx, p.bot + 1)) this.snapProp(i);
+      if (!holds(p.bx, p.top - 1) || !holds(p.bx, p.bot + 1)) this.snapProp(i);
     }
   }
 
@@ -962,7 +964,7 @@ export class Game {
     return {
       version: 3, seed: this.seed, time: this.time, wonAt: this.wonAt, eco: this.eco.toJSON(), mined: f.mined, deepest: f.deepest, weapon: this.weapon,
       floor: this.floor, cannons: this.cannons.map((c) => ({ x: c.x, y: c.y, w: c.w, ...(c.buried ? { b: 1 } : {}) })), tremor: { band: this.tremor.band, t: this.tremor.t, warn: this.tremor.warn }, gates: this.gates.map((g) => g.hp), seals: this.sealsSave(), stats: this.stats, goals: this.goals, income: this.income, income5: this.income5, bonus: this.bonus, active: [...f.active], loose: [...f.loose], caveSeq: f.caveSeq,
-      strain: this.strainSave(), watch: [...f.watch], props: this.props.map((p) => [p.bx, p.top, p.bot]), chunks, seen: this.seenRuns(),
+      strain: this.strainSave(), watch: [...f.watch], props: this.props.map((p) => [p.bx, p.top, p.bot]), propWait: this.propWait.map((w) => Math.ceil(w * 10) / 10), chunks, seen: this.seenRuns(),
     };
   }
 
@@ -1044,6 +1046,11 @@ export class Game {
       if (this.props.some((p) => p.bx === bx && p.top <= bot && top <= p.bot)) continue;
       const p = { bx, top, bot };
       this.props.push(p); this.markProp(p, true);
+    }
+    // slots of props the mountain broke that were still waiting
+    this.propWait = [];
+    if (Array.isArray(save.propWait)) for (const w of save.propWait) {
+      if (Number.isFinite(w) && w > 0 && this.props.length + this.propWait.length < this.eco.props) this.propWait.push(Math.min(PROP_WAIT, w));
     }
     // an armed seal comes back with the health it had (a save from before seals could be broken arms on the next
     // floor check if its floor is ready, at full health)

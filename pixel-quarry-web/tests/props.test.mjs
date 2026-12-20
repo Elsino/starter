@@ -190,3 +190,24 @@ test('props survive a save; an old save has none; junk is ignored', () => {
   j.restore({ ...snap, props: [null, 3, [1.5, 2, 3], [0, 5, 6], [50, 9, 8], [52, R + 1, R + 30], [52, R + 1, R + 3], [52, R + 2, R + 3]] });
   assert.deepEqual(j.props, [{ bx: 52, top: R + 1, bot: R + 3 }], 'only the sound one, once');
 });
+
+test('after loading, a prop whose rock is in a chunk not built yet stands; a waiting slot comes back with its wait', () => {
+  const { g, f, R } = setup();
+  g.eco.level.props = 2; g.eco.recompute();
+  assert.equal(g.toggleProp(...at(54, R + 2)), 'placed');
+  f.loose.set(R * BW + 52, looseFlags(7, true, false, 3)); f.active.add(R * BW + 52);
+  g.props.push({ bx: 52, top: R + 1, bot: R + 3 }); g.markProp(g.props[1], true);
+  play(g, 0.2);
+  assert.equal(g.props.length, 1, 'one snapped');
+  assert.equal(g.propWait.length, 1);
+  const snap = g.snapshot();
+  assert.ok(snap.propWait.length === 1 && snap.propWait[0] > 9 && snap.propWait[0] <= PROP_WAIT, 'the wait is saved');
+  // the chunk of the prop's head is left out of the save, so it is only built later
+  const ci = ((R >> 4) * 8) + (54 >> 4);
+  const h = new Game(5);
+  h.restore({ ...snap, chunks: snap.chunks.filter((c) => c.ci !== ci) });
+  assert.equal(h.field.ready[ci], 0);
+  for (let i = 0; i < 60; i++) h.step(DT);
+  assert.deepEqual(h.props, [{ bx: 54, top: R + 1, bot: R + 3 }], 'not snapped while its rock is not there yet');
+  assert.ok(h.propWait.length === 1 && h.propWait[0] > 8 && h.propWait[0] < 9.5, `the slot still waits (${h.propWait})`);
+});

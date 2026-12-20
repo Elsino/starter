@@ -82,6 +82,7 @@ async function start(hotData = {}) {
   // placing mode: 'cannon' (taps put down or take away a cannon that fires the selected weapon), 'prop' (taps stand
   // up or pull a pit prop) or null (taps use the weapon)
   let placing = null;
+  let shoringTold = false; // the 'shoring unlocked' tip: once, after floor 1 opens (not once the player found the button)
   const cannonBtn = document.getElementById('cannonBtn'), propBtn = document.getElementById('propBtn');
   const setPlacing = (mode) => {
     if (mode === 'cannon' && !(game.eco.cannons > 0)) mode = null;
@@ -92,6 +93,7 @@ async function start(hotData = {}) {
     document.body.classList.toggle('placing', !!placing);
     if (placing === 'cannon') hud.toast('Place cannons', `Tap where a cannon should go: it fires your selected weapon (${WEAPON_NAMES[CANNON_WEAPONS.includes(game.weapon) ? game.weapon : 'ball'].toLowerCase()}) straight down. Tap a cannon to remove it`, 4);
     else if (placing === 'prop') {
+      shoringTold = true; firstTip('pq-tip-shoring'); // found the button: no 'Shoring unlocked' tip later
       const first = firstTip('pq-tip-prop');
       hud.toast('Shoring', first ? 'Tap open space under cracking rock: a pit prop holds it up. Tap a prop to pull it: rock that falls then pays as a demolition'
         : `Tap open space to stand a prop up (${game.props.length}/${game.eco.props}), or tap a prop to pull it`, first ? 7 : 3);
@@ -111,7 +113,7 @@ async function start(hotData = {}) {
     else {
       clickSound();
       if (r === 'full') hud.toast('All props placed', 'Tap one to pull it out, or buy more with Pit props in the Shoring upgrades', 3);
-      else if (r === 'wait') hud.toast('A prop is being cut', `The mountain broke one: you can stand it up again in ${Math.ceil(Math.max(...game.propWait))} s`, 2.5);
+      else if (r === 'wait') hud.toast('A prop is being cut', `The mountain broke one: you can stand it up again in ${Math.ceil(Math.min(...game.propWait))} s`, 2.5);
       else if (r === 'tall') hud.toast('Too tall', `A prop reaches at most ${eco.propHeight} blocks, from rock above to rock below`, 2.5);
       else if (r === 'unseen') hud.toast('Too dark there', 'Props go where you can see', 2);
       else if (r === 'locked') hud.toast('Shoring is locked', `Open floor ${PROP_FLOOR} first`, 2.5);
@@ -531,7 +533,6 @@ async function start(hotData = {}) {
   const coinChip = document.getElementById('coinChip'), digHint = document.getElementById('digHint');
   let popWait = 0, drillWait = 0, splitWait = 0, splashWait = 0, slideWait = 0, buzzWait = 0, caveWait = 0, creakWait = 0, clangWait = 0, lastMoved = 0;
   let buriedTold = false; // the 'cannon buried' toast shows once a session
-  let shoringTold = false; // the 'shoring unlocked' tip: once, after floor 1 opens
   const groansTip = () => hud.toast('The floor groans', 'Tremors until you break the seal: every so often the whole floor shakes, and rock that glows red gives way', 6);
   const onScreen = (x, y) => {
     const sx = (x - view.camX) * view.zoom + view.w / 2, sy = (y - view.camY) * view.zoom + view.h / 2;
