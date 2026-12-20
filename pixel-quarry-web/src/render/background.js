@@ -272,8 +272,8 @@ export function makeBackground(gen, seed, skyAbove) {
 
   // ---------- the hidden caverns behind the rock ----------
   // Every real layer hides its own glowing cave, so digging opens onto colour, not dirt:
-  // a flooded cave, a glowing cavern of hanging vines, an emerald geode,
-  // a sapphire-and-amethyst geode, a sea of liquid iron and the blazing inner core.
+  // a flooded cave, a glowing cavern of hanging vines, a green agate cave,
+  // a violet agate cave, a sea of liquid iron and the blazing inner core.
   const top = (k, qx) => (k === 0 ? cols[qx][0] + 12 : cols[qx][k]) / Q;
   const bandPath = (k) => {
     g.beginPath(); g.moveTo(0, top(k, 0));
@@ -283,8 +283,8 @@ export function makeBackground(gen, seed, skyAbove) {
   const themes = [
     ['#145a78', '#0b2f4c'], // flooded cave (topsoil)
     ['#341a55', '#1c0f36'], // glowing vine cavern (clay, rest of the crust)
-    ['#11523f', '#0b2f33'], // emerald geode (upper mantle)
-    ['#1d2260', '#2a1157'], // sapphire and amethyst geode (lower mantle)
+    ['#11523f', '#0b2f33'], // green agate cave (upper mantle)
+    ['#1d2260', '#2a1157'], // violet agate cave (lower mantle)
     ['#5c1a08', '#b0400e'], // sea of liquid iron (outer core)
     ['#c98a22', '#ffe08a'], // inner core
   ];
@@ -392,30 +392,14 @@ export function makeBackground(gen, seed, skyAbove) {
     }
   }
 
-  // --- geodes: agate nodules and glowing crystal clusters ---
+  // --- geodes: agate nodules ---
   const agate = (x, y, r, colors) => {
     for (let k = 0; k < 7; k++) {
       g.fillStyle = colors[k % colors.length];
       g.beginPath(); g.ellipse(x, y, r * (1 - k * 0.13), r * 0.7 * (1 - k * 0.13), 0.3, 0, Math.PI * 2); g.fill();
     }
   };
-  const crystal = (x, y, s, fill, edge, glow) => {
-    g.save();
-    if (glow) { g.shadowColor = glow; g.shadowBlur = s * 1.5; }
-    const n = 2 + (rand() * 4 | 0);
-    for (let k = 0; k < n; k++) {
-      const a = -Math.PI / 2 + R(-0.8, 0.8), l = s * R(1.2, 2.4), w = s * 0.45;
-      const tx = x + Math.cos(a) * l, ty = y + Math.sin(a) * l;
-      const nx = -Math.sin(a) * w, ny = Math.cos(a) * w;
-      g.fillStyle = fill; g.strokeStyle = edge; g.lineWidth = 1;
-      g.beginPath(); g.moveTo(x + nx, y + ny); g.lineTo(tx, ty); g.lineTo(x - nx, y - ny); g.closePath(); g.fill(); g.stroke();
-      g.fillStyle = 'rgba(255,255,255,0.3)';
-      g.beginPath(); g.moveTo(x + nx * 0.4, y + ny * 0.4); g.lineTo(tx, ty); g.lineTo(x, y); g.closePath(); g.fill();
-    }
-    g.restore();
-  };
   for (let i = 0; i < 26; i++) agate(R(0, cw), ZY(2), R(8, 22), ['rgba(30,110,90,0.6)', 'rgba(120,220,170,0.35)', 'rgba(20,80,70,0.6)', 'rgba(200,255,230,0.3)']);
-  for (let i = 0; i < 260; i++) crystal(R(0, cw), ZY(2), R(2.5, 10), 'rgba(90,220,130,0.55)', 'rgba(200,255,210,0.6)', 'rgba(110,255,160,0.8)');
   for (let i = 0; i < 40; i++) {
     const x = R(0, cw), y = R(2000, 2400) / Q, s = R(1.5, 3.5);
     glowing('rgba(220,250,255,1)', 9, () => {
@@ -425,10 +409,6 @@ export function makeBackground(gen, seed, skyAbove) {
     });
   }
   for (let i = 0; i < 24; i++) agate(R(0, cw), ZY(3), R(8, 22), ['rgba(80,50,150,0.6)', 'rgba(180,140,255,0.35)', 'rgba(50,40,120,0.6)', 'rgba(230,210,255,0.3)']);
-  for (let i = 0; i < 240; i++) {
-    const blue = rand() < 0.45;
-    crystal(R(0, cw), ZY(3), R(2.5, 10), blue ? 'rgba(90,130,255,0.5)' : 'rgba(170,100,255,0.5)', blue ? 'rgba(190,210,255,0.6)' : 'rgba(230,200,255,0.6)', blue ? 'rgba(110,150,255,0.8)' : 'rgba(190,120,255,0.8)');
-  }
   glowing('rgba(255,110,40,0.9)', 6, () => {
     for (let i = 0; i < 26; i++) {
       let x = R(0, cw), y = R(3900, 4550) / Q;

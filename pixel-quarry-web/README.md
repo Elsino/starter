@@ -50,8 +50,8 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
 - Balls are shaded spheres with a shadow, a glow that grows with depth and a little motion stretch
 - Sky with sun, drifting clouds, hills, a far-off town and trees; dark rock frames the field edges
 - Digging opens onto a glowing cavern that is different in every real layer: a flooded cave with
-  light shafts, a cavern of glowing vines, an emerald geode with diamonds, a sapphire
-  and amethyst geode, a sea of liquid iron and the blazing inner core, with shimmering water light
+  light shafts, a cavern of glowing vines, a green cave with agate and diamond sparkles, a
+  violet cave with agate, a sea of liquid iron and the blazing inner core, with shimmering water light
   and drifting glowing motes
 - **Deep, living caves**: behind every hole, misty rock ledges with stalactites, stalagmites and pillars sit at
   different depths and slide past at their own speed as you scroll (parallax), with slow light rays drifting through
