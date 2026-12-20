@@ -26,7 +26,7 @@ const VERT = /* glsl */`
 const FRAG = /* glsl */`
   precision highp float; precision highp int; precision highp usampler2D;
   uniform sampler2D map, mapL, mapR, mapU, mapD, mapUL, wearMap, palette, surf, detailMap;
-  uniform vec2 origin; uniform float time, detail;
+  uniform vec2 origin; uniform float time, detail; uniform vec2 night;   // night: darkness 0..1, rain 0..1
   in vec2 vWorld; out vec4 outColor;
 
   const float FW = ${W}.0, FH = ${H}.0;
@@ -54,7 +54,8 @@ const FRAG = /* glsl */`
     if (c.x > 255) return texelFetch(mapR, ivec2(c.x - 256, c.y), 0).r;
     return texelFetch(map, c, 0).r;
   }
-  float solid(ivec2 c) { return rawId(c) > 0.002 ? 1.0 : 0.0; }
+  bool liquid(float id) { return id > 14.5 && id < 16.5; }   // water and lava: no slab, no side wall
+  float solid(ivec2 c) { float r = rawId(c); return r > 0.002 && !liquid(floor(r * 255.0 + 0.5)) ? 1.0 : 0.0; }
   vec3 pal(float id) { return texelFetch(palette, ivec2(int(id), 0), 0).rgb; }
   bool emissive(float id) { return (id > 5.5 && id < 6.5) || (id > 29.5 && id < 30.5) || (id > 22.5 && id < 23.5); }
 
@@ -64,9 +65,13 @@ const FRAG = /* glsl */`
   const vec2 ATLAS = vec2(2048.0, 1536.0);
   int tileOf(float id) {
     if (id < 6.5) return int(id) - 1;              // grass, soil, clay, upper mantle, lower mantle, molten iron
+    if (id < 7.5) return 10;                       // sand
+    if (id < 8.5) return 11;                       // gravel
     if (id < 13.5) return 6;                       // ore and diamond
     if (id < 22.5) return 7;                       // TNT and treasure chests (wood)
     if (id < 23.5) return 6;                       // power crystal (facets)
+    if (id < 24.5) return 3;                       // fossil in rock
+    if (id < 25.5) return 9;                       // gate armour (scratched metal)
     if (id < 30.5) return 8;                       // inner core
     return 9;                                      // bedrock
   }
@@ -86,6 +91,8 @@ const FRAG = /* glsl */`
     else if (t == 4) { a = vec3(0.07, 0.09, 0.10); b = vec3(0.27, 0.30, 0.30); k = vec3(0.36, 0.50, 0.19); }
     else if (t == 6) { a = vec3(0.19, 0.18, 0.19); b = vec3(0.43, 0.42, 0.43); k = min(vec3(1.0), pal(id) * 1.2); }
     else if (t == 9) { a = vec3(0.035, 0.03, 0.045); b = vec3(0.16, 0.15, 0.18); k = vec3(0.36, 0.34, 0.42); }
+    else if (t == 10) { a = vec3(0.60, 0.47, 0.29); b = vec3(0.84, 0.71, 0.47); k = vec3(0.96, 0.88, 0.68); }
+    else if (t == 11) { a = vec3(0.22, 0.20, 0.19); b = vec3(0.48, 0.45, 0.41); k = vec3(0.68, 0.62, 0.54); }
     else             { a = pal(id) * 0.6; b = pal(id); k = pal(id) * 1.2; }
     return mix(mix(a, b, d.b), k, d.a);
   }
@@ -107,6 +114,42 @@ const FRAG = /* glsl */`
     if (r > 0.002) {
       // ---------- front face: a cut block of real-looking rock ----------
       float id = floor(r * 255.0 + 0.5);
+      if (liquid(id)) {
+        // ---------- water and lava: a flat, moving surface you can see into ----------
+        vec2 bl = mod(p, 16.0);
+        ivec2 top = ivec2(lc.x, lc.y - int(bl.y) - 1);                  // the pixel just above this block
+        float above = floor(rawId(top) * 255.0 + 0.5), above2 = floor(rawId(top - ivec2(0, 16)) * 255.0 + 0.5);
+        bool surface = above != id;
+        float s = surface ? bl.y : above2 != id ? 16.0 + bl.y : 32.0 + bl.y;   // depth below the surface
+        vec2 dgx = dFdx(p) * TEX, dgy = dFdy(p) * TEX;
+        bool lava = id > 15.5;
+        if (surface && above < 0.5) {                                    // open surface: waves, and air above them
+          float wave = 1.6 + 0.9 * sin(p.x * 0.21 + time * (lava ? 1.2 : 2.6)) + 0.5 * sin(p.x * 0.63 - time * (lava ? 0.9 : 1.9));
+          if (bl.y < wave) discard;
+          s = bl.y - wave;
+        }
+        float m = 0.6 * tex(5, p * TEX * 0.7 + vec2(time * 9.0, time * 3.0), dgx * 0.7, dgy * 0.7).g
+                + 0.4 * tex(5, p * TEX * 1.3 + vec2(-time * 7.0, time * 5.0) + 200.0, dgx * 1.3, dgy * 1.3).g;
+        vec3 c; float a;
+        if (lava) {
+          c = mix(vec3(0.55, 0.07, 0.01), vec3(1.0, 0.45, 0.06), smoothstep(0.3, 0.7, m));
+          c = mix(c, vec3(1.0, 0.88, 0.5), smoothstep(0.72, 0.88, m));
+          c = mix(c, c * 0.3, smoothstep(0.62, 0.42, m) * smoothstep(6.0, 0.0, s) * 0.8);   // crust skins near the top
+          if (s < 1.2 && above < 0.5) c = vec3(1.0, 0.8, 0.4);
+          a = 1.0;
+        } else {
+          c = mix(vec3(0.18, 0.62, 0.72), vec3(0.04, 0.2, 0.34), smoothstep(0.0, 44.0, s));   // clear teal, darker deeper down
+          float cau = smoothstep(0.5, 0.85, m);                                               // caustic light
+          c += vec3(0.4, 0.75, 0.7) * cau * (0.55 - 0.35 * smoothstep(0.0, 40.0, s));
+          c += vec3(0.5, 0.8, 0.85) * 0.25 * smoothstep(0.95, 1.0, sin(p.y * 0.9 + m * 9.0 - time * 3.0)) * (1.0 - smoothstep(0.0, 30.0, s)); // light ripples
+          c = depthGrade(c, p.y);
+          a = mix(0.78, 0.92, smoothstep(0.0, 40.0, s));
+          if (s < 1.4 && above < 0.5) { c = vec3(0.85, 0.97, 1.0); a = 0.95; }               // foam line
+          c += 0.5 * step(0.997, hash(floor(p * 1.5) + floor(time * 3.0))) * (1.0 - smoothstep(0.0, 12.0, s));
+        }
+        outColor = vec4(c, a);
+        return;
+      }
       // bevel where the rock meets air
       float gx = 0.0, gy = 0.0;
       for (int k = 1; k <= 3; k++) {
@@ -172,6 +215,41 @@ const FRAG = /* glsl */`
         c += 0.1 * sin(time * 6.0 + bIdx.x + bIdx.y);
         specK = 0.15;
       }
+      float rune = 0.0; vec3 runeCol = vec3(0.0);
+      if (id > 23.5 && id < 24.5) {                                                           // fossil: an ammonite or a bone in pale rock
+        c = mix(c, vec3(0.62, 0.56, 0.46), 0.45);
+        vec2 dq = bl - (vec2(8.0) + (vec2(bh, bh2) - 0.5) * 2.0);
+        float rad = length(dq), ang = atan(dq.y, dq.x);
+        vec3 bone = vec3(0.93, 0.87, 0.72);
+        if (bh < 0.55) {
+          float sp = fract(rad * 0.36 - ang / 6.2832 + bh2), rib = fract(ang * 3.0 + rad * 0.2);
+          float shell = 1.0 - smoothstep(5.8, 6.6, rad);
+          vec3 sh = bone * (0.62 + 0.38 * smoothstep(0.0, 0.35, sp) * smoothstep(1.0, 0.6, sp)) * (0.85 + 0.15 * smoothstep(0.1, 0.0, abs(rib - 0.5) - 0.35));
+          c = mix(c, sh, shell);
+          c *= 1.0 - 0.45 * smoothstep(0.7, 0.0, abs(rad - 6.2)) * (1.0 - shell * 0.6);
+        } else {
+          vec2 a0 = vec2(3.5, 5.0 + 6.0 * bh2), a1 = vec2(12.5, 11.0 - 6.0 * bh2), ab = a1 - a0;
+          float h = clamp(dot(bl - a0, ab) / dot(ab, ab), 0.0, 1.0);
+          vec2 nrm = normalize(vec2(-ab.y, ab.x)) * 1.5;
+          float dSeg = length(bl - a0 - ab * h) - 1.2;
+          float dEnd = min(min(length(bl - a0 - nrm), length(bl - a0 + nrm)), min(length(bl - a1 - nrm), length(bl - a1 + nrm))) - 1.6;
+          float dB = min(dSeg, dEnd);
+          c = mix(c, bone * (0.8 + 0.2 * d0.b), 1.0 - smoothstep(-0.2, 0.4, dB));
+          c *= 1.0 - 0.4 * smoothstep(0.9, 0.2, abs(dB - 0.5));
+        }
+        specK = 0.12;
+      } else if (id > 24.5 && id < 25.5) {                                                    // gate armour: riveted plates with a glowing rune
+        c = mix(vec3(0.13, 0.15, 0.19), vec3(0.32, 0.36, 0.44), d0.b) * (0.9 + 0.2 * d0.r);
+        if (mod(bl.x - bl.y + 64.0, 8.0) < 1.0) c *= 0.7;                                    // hatching
+        vec2 ro = bl - 8.0 - sign(bl - 8.0) * 5.6;                                             // offset from the nearest corner rivet
+        float riv = 1.0 - smoothstep(1.0, 1.5, length(ro));
+        c = mix(c, vec3(0.62, 0.64, 0.68), riv);
+        n = normalize(n + vec3(ro * 0.55 * riv, 0.0)); diff = max(dot(n, L), 0.0);
+        runeCol = p.y < 2500.0 ? vec3(0.3, 0.85, 1.0) : p.y < 4000.0 ? vec3(0.5, 1.0, 0.35) : vec3(1.0, 0.45, 0.12);
+        rune = (1.0 - smoothstep(0.35, 0.9, abs(bl.y - 8.0))) * step(3.5, bl.x) * step(bl.x, 12.5) * (0.55 + 0.45 * sin(time * 2.4 + p.x * 0.03));
+        c = mix(c, c * 0.3, 1.0 - smoothstep(0.9, 1.5, abs(bl.y - 8.0)));
+        specK = 0.7; shin = 40.0;
+      }
       if (grassTop) c *= 0.9 + 0.25 * d0.r;
 
       // damage: the block cracks in steps; a fresh hit makes the cracks glow and grow
@@ -214,6 +292,11 @@ const FRAG = /* glsl */`
       }
       if ((id > 9.5 && id < 13.5) || (id > 22.5 && id < 23.5))
         col += 0.6 * step(0.995, hash(floor(p * 2.0) + floor(time * 4.0))) * d0.a;            // ore glints
+      // night and rain near the surface: darker, bluer, wet
+      float sk = smoothstep(430.0, 170.0, p.y);
+      col = mix(col, col * vec3(0.32, 0.38, 0.6), night.x * sk * (glow ? 0.3 : 1.0));
+      col *= 1.0 - 0.18 * night.y * sk;
+      col += rune * runeCol * 1.2;
       col += fl * 0.2 * vec3(1.0, 0.9, 0.75);                                                 // the whole block flashes when hit
       outColor = vec4(col, 1.0);
       return;
@@ -227,7 +310,7 @@ const FRAG = /* glsl */`
       vec2 q = cell + 0.5 - DIR * float(k);
       ivec2 qi = ivec2(floor(q) - origin);
       float hr = rawId(qi);
-      if (hr <= 0.002) continue;
+      if (hr <= 0.002 || liquid(floor(hr * 255.0 + 0.5))) continue;
       if (k <= SIDE) {
         float hid = floor(hr * 255.0 + 0.5);
         vec3 c = pal(hid);
@@ -328,6 +411,17 @@ const BAKE_FRAG = /* glsl */`
     else if (t == 9) {                                              // bedrock: rough, dark, fractured
       float frac = fracture(c, 10.0, 0.04), n = fbm(c, 40.0);
       h = n * 0.8 - frac * 0.4 + 0.1; m1 = n; m2 = step(0.9, grain) * 0.6;
+    } else if (t == 10) {                                           // sand: fine grains and soft wind ripples
+      float rip = sin(c.y * (6.2831853 * 24.0 / TS) + fbm(c, 8.0) * 4.0 + sin(c.x * (6.2831853 * 3.0 / TS)) * 2.0);
+      float fine = vn(c / TS * 220.0, vec2(220.0));
+      h = 0.5 + rip * 0.12 + fine * 0.18 + grain * 0.12;
+      m1 = clamp(0.45 + rip * 0.2 + (fine - 0.5) * 0.4 + (grain - 0.5) * 0.3, 0.0, 1.0); m2 = step(0.93, grain) * 0.7;
+    } else if (t == 11) {                                           // gravel: packed, rounded stones of mixed colour
+      vec3 v = voro(c, 46.0);
+      float dome = sqrt(max(0.0, 1.0 - v.x / max(0.05, v.y * 0.9)));
+      float gap = smoothstep(0.02, 0.09, v.y - v.x);
+      h = 0.15 + 0.75 * dome * gap + grain * 0.05;
+      m1 = clamp(v.z + (grain - 0.5) * 0.2, 0.0, 1.0) * gap; m2 = step(0.8, v.z) * 0.7 * gap;
     }
     outColor = vec4(clamp(h, 0.0, 1.0), g, clamp(m1, 0.0, 1.0), clamp(m2, 0.0, 1.0));
   }`;
@@ -360,9 +454,51 @@ const BALL_FRAG = /* glsl */`
     float aa = max(fwidth(d), 0.04);
     // glow
     float g = exp(-max(d - 1.0, 0.0) * 1.7) * (0.08 + 0.32 * vDepth) * (1.0 - smoothstep(2.4, 3.2, d));
-    vec3 gc = vKind == 1 || vKind == 3 ? vec3(1.0, 0.35, 0.15) : vKind == 2 ? vec3(0.55, 0.85, 1.0) : mix(vec3(1.0, 0.85, 0.55), vec3(1.0, 0.55, 0.2), vDepth);
+    vec3 gc = vKind == 1 || vKind == 3 ? vec3(1.0, 0.35, 0.15) : vKind == 2 ? vec3(0.55, 0.85, 1.0)
+            : vKind == 4 ? vec3(0.95, 0.35, 0.45) : vKind == 5 ? vec3(0.5, 1.0, 0.45) : vKind == 6 ? vec3(0.4, 0.9, 1.0)
+            : vKind == 8 ? vec3(1.0, 0.55, 0.15) : mix(vec3(1.0, 0.85, 0.55), vec3(1.0, 0.55, 0.2), vDepth);
     if (vKind != 0) g = max(g, exp(-max(d - 1.0, 0.0) * 1.7) * 0.35 * (1.0 - smoothstep(2.4, 3.2, d)));
+    if (vKind == 7) g = 0.0;
+    if (vKind == 8) g = exp(-d * 1.4) * (0.75 + 0.25 * sin(time * 13.0 + vDepth * 40.0)) * (1.0 - smoothstep(2.4, 3.2, d));
     vec4 col = vec4(gc, g);
+    if (vKind == 6) {                                     // auto-miner robot: a yellow body, a cyan eye and a drill below
+      vec2 bq = abs(vQ - vec2(0.0, 0.15)) - vec2(0.75, 0.55);
+      float box = length(max(bq, 0.0)) + min(max(bq.x, bq.y), 0.0) - 0.18;
+      float a = 1.0 - smoothstep(-aa, aa, box);
+      vec3 body = mix(vec3(0.95, 0.72, 0.12), vec3(0.55, 0.35, 0.05), smoothstep(0.2, -0.45, vQ.y));
+      body = mix(body, vec3(0.18, 0.12, 0.05), smoothstep(-0.12, 0.0, box));
+      float eye = 1.0 - smoothstep(0.16, 0.24, length(vQ - vec2(0.28, 0.32)));
+      body = mix(body, vec3(0.6, 1.0, 1.0), eye);
+      if (abs(vQ.y - 0.05) < 0.05 && abs(vQ.x) < 0.6) body *= 0.6;
+      float drillA = 1.0 - smoothstep(-0.04, 0.04, max(abs(vQ.x) * 1.5 - (vQ.y + 1.15) * 0.75, vQ.y + 0.3));
+      drillA *= step(-1.15, vQ.y);
+      vec3 drillC = vec3(0.7, 0.75, 0.8) * (0.7 + 0.4 * step(0.5, fract(vQ.y * 4.0 + vQ.x * 2.0 - time * 8.0)));
+      col = over(vec4(drillC, drillA), col);
+      col = over(vec4(body, a), col);
+      if (col.a < 0.003) discard;
+      outColor = col; return;
+    }
+    if (vKind == 7) {                                     // a bat: flapping wings and two red eyes
+      float flap = sin(time * 22.0 + vDepth * 60.0);
+      float ax = abs(vQ.x);
+      float wingY = 0.15 + flap * 0.45 * (ax - 0.25);
+      float wing = step(0.25, ax) * step(ax, 1.45) * (1.0 - smoothstep(0.0, 0.08, abs(vQ.y - wingY) - (0.32 - 0.2 * ax) - 0.06 * sin(ax * 14.0)));
+      float bodyA = 1.0 - smoothstep(0.34 - aa, 0.34 + aa, length(vQ * vec2(1.0, 0.8)));
+      float ear = step(abs(ax - 0.17), 0.08) * step(0.2, vQ.y) * step(vQ.y, 0.48 - abs(ax - 0.17) * 2.0);
+      float a = max(max(wing, bodyA), ear);
+      vec3 c = vec3(0.13, 0.08, 0.12) * (0.8 + 0.4 * smoothstep(-0.3, 0.3, vQ.y));
+      float eyes = 1.0 - smoothstep(0.05, 0.09, length(vec2(ax - 0.12, vQ.y - 0.08)));
+      c = mix(c, vec3(1.0, 0.25, 0.2), eyes);
+      col = vec4(c, a);
+      if (col.a < 0.003) discard;
+      outColor = col; return;
+    }
+    if (vKind == 8) {                                     // an ember wisp: a flickering spark of fire
+      float core = 1.0 - smoothstep(0.25, 0.75, d + 0.1 * sin(atan(vQ.y, vQ.x) * 5.0 + time * 9.0));
+      col = over(vec4(mix(vec3(1.0, 0.5, 0.1), vec3(1.0, 0.95, 0.7), core), core), col);
+      if (col.a < 0.003) discard;
+      outColor = col; return;
+    }
     // shadow, down and to the right
     float ds = length(vQ - vec2(0.5, -0.65));
     col = over(vec4(0.0, 0.0, 0.0, (1.0 - smoothstep(0.7, 1.15, ds)) * 0.5), col);
@@ -375,6 +511,13 @@ const BALL_FRAG = /* glsl */`
       if (vKind == 1 || vKind == 3) {                       // bomb: dark iron with a blinking red light
         base = vec3(0.2, 0.18, 0.22);
         if (length(vQ - vec2(0.15, 0.35)) < 0.28) base = vec3(1.0, 0.2, 0.1) * (0.6 + 0.8 * step(0.5, fract(time * 4.0)));
+      } else if (vKind == 4) {                              // magnet: red and steel halves, a bright band between
+        base = vQ.x < -0.08 ? vec3(0.9, 0.16, 0.2) : vQ.x > 0.08 ? vec3(0.72, 0.76, 0.82) : vec3(1.0, 0.95, 0.9);
+      } else if (vKind == 5) {                              // splitter: a green shell in three parts, about to burst
+        float sa = fract(atan(vQ.y, vQ.x) / 6.2832 * 3.0 + time * 0.8);
+        base = vec3(0.32, 0.78, 0.3) * (0.85 + 0.25 * d);
+        if (abs(sa - 0.5) > 0.46 && d > 0.25) base = vec3(0.08, 0.22, 0.07);
+        if (d < 0.25) base = vec3(0.85, 1.0, 0.6);
       } else if (vKind == 2) {                              // drill: steel with a spinning spiral
         base = vec3(0.62, 0.7, 0.78) * (0.75 + 0.35 * step(0.5, fract(atan(vQ.y, vQ.x) / 6.2832 * 3.0 + length(vQ) * 1.5 - time * 6.0)));
       }
@@ -495,7 +638,7 @@ export class View {
           mapUL: { value: at(-1, -1, (x, y) => (y < 0 ? airTex : rockTex)) },
           wearMap: { value: this.wearTex[ci] }, palette: { value: palette }, surf: { value: surfTex },
           detailMap: { value: detailRT.texture },
-          origin: { value: new THREE.Vector2(cx * CS, cy * CS) }, time: this.time, detail: this.detail,
+          origin: { value: new THREE.Vector2(cx * CS, cy * CS) }, time: this.time, detail: this.detail, night: this.back.night,
         },
       });
       const mesh = new THREE.Mesh(geo, mat);
@@ -507,7 +650,7 @@ export class View {
     }
 
     // balls: instanced quads with their own position/velocity attributes
-    const max = game.balls.px.length;
+    const max = game.balls.px.length + 40; // + robots and critters, drawn by the same shader
     const quad = new THREE.PlaneGeometry(2, 2);
     const bg = new THREE.InstancedBufferGeometry();
     bg.index = quad.index;
@@ -789,11 +932,45 @@ export class View {
       ba[o] = b.px[i]; ba[o + 1] = -b.py[i]; ba[o + 2] = b.r[i]; ba[o + 3] = b.kind[i] + Math.min(0.99, Math.max(0, b.py[i] / H));
       va[i * 2] = b.vx[i]; va[i * 2 + 1] = b.vy[i];
     }
-    this.ballMesh.geometry.instanceCount = b.n;
-    if (b.n) {
-      this.ballAttr.clearUpdateRanges(); this.ballAttr.addUpdateRange(0, b.n * 4); this.ballAttr.needsUpdate = true;
-      this.velAttr.clearUpdateRanges(); this.velAttr.addUpdateRange(0, b.n * 2); this.velAttr.needsUpdate = true;
+    let n = b.n;
+    const extra = (x, y, r, kind, ph, vx = 0, vy = 0) => {
+      if (n >= this.ballAttr.count) return;
+      const o = n * 4;
+      ba[o] = x; ba[o + 1] = -y; ba[o + 2] = r; ba[o + 3] = kind + ph;
+      va[n * 2] = vx; va[n * 2 + 1] = vy; n++;
+    };
+    for (const r of g.bots) extra(r.x, r.y, 8, 6, 0.5);
+    for (const c of g.critters) extra(c.x, c.y, c.kind ? 6 : 9, c.kind ? 8 : 7, (c.phase % 1 + 1) % 1 * 0.99);
+    this.ballMesh.geometry.instanceCount = n;
+    if (n) {
+      this.ballAttr.clearUpdateRanges(); this.ballAttr.addUpdateRange(0, n * 4); this.ballAttr.needsUpdate = true;
+      this.velAttr.clearUpdateRanges(); this.velAttr.addUpdateRange(0, n * 2); this.velAttr.needsUpdate = true;
     }
+    // robots throw sparks while they drill
+    for (const r of g.bots) if (r.spark > 0.1 && this.particles && Math.random() < 0.5) {
+      this.spawnFx(this.flashState, r.x, r.y + 12, 0.6, 0.95, 1.0, 3, 12, 0.8, 0.12);
+      const k = this.dNext; this.dNext = (k + 1) % this.debrisMax;
+      this.dPos[k * 3] = r.x; this.dPos[k * 3 + 1] = -(r.y + 12);
+      this.dVel[k * 2] = (Math.random() - 0.5) * 220; this.dVel[k * 2 + 1] = 60 + Math.random() * 120;
+      this.dLife[k] = 0.2 + Math.random() * 0.2;
+      this.dCol[k * 3] = 1.0; this.dCol[k * 3 + 1] = 0.85; this.dCol[k * 3 + 2] = 0.45;
+    }
+    // balls diving into water or lava throw up a splash
+    const sp = b.splashes;
+    for (let i = 0; i < sp.length && this.particles; i += 3) {
+      const x = sp[i], y = sp[i + 1], lava = sp[i + 2] === 16;
+      const c = lava ? [1.0, 0.5, 0.12] : [0.6, 0.82, 1.0];
+      for (let k = 0; k < 6; k++) {
+        const j = this.dNext; this.dNext = (j + 1) % this.debrisMax;
+        this.dPos[j * 3] = x + (Math.random() - 0.5) * 6; this.dPos[j * 3 + 1] = -y + 2;
+        this.dVel[j * 2] = (Math.random() - 0.5) * 160; this.dVel[j * 2 + 1] = 120 + Math.random() * 160;
+        this.dLife[j] = 0.3 + Math.random() * 0.3;
+        this.dCol[j * 3] = c[0]; this.dCol[j * 3 + 1] = c[1]; this.dCol[j * 3 + 2] = c[2];
+      }
+      this.spawnFx(this.dustState, x, y, c[0], c[1], c[2], 5, 18, 0.5, 0.4, 10);
+    }
+    this.splashCount = sp.length / 3;
+    sp.length = 0;
 
     // impacts: a quick warm flash and a puff of dust in the color of what was hit
     const hits = b.hits, hitChance = Math.min(1, 120 / Math.max(1, b.hitN)) * this.particles;
@@ -929,6 +1106,8 @@ export class View {
       const k = b.kind[i];
       put(x, y, k === 1 ? 34 : k === 2 ? 30 : 24 + b.r[i] * 2, k === 1 ? 0.9 + 0.3 * Math.sin(this.time.value * 18) : 0.75);
     }
+    for (const r of this.game.bots) if (n < NL - 1 && r.x > x0 && r.x < x1 && r.y > y0 && r.y < y1) put(r.x, r.y, 36, 0.7);
+    for (const c of this.game.critters) if (c.kind && n < NL - 1 && c.x > x0 && c.x < x1 && c.y > y0 && c.y < y1) put(c.x, c.y, 50, 0.9);
     if (this.pointer) put(this.pointer[0], this.pointer[1], 70, 0.4);  // a soft lantern where you point
     const ps = this.pulses || [];
     for (let i = ps.length - 1; i >= 0; i--) { ps[i].t += dt; if (ps[i].t > 1.1) ps.splice(i, 1); }

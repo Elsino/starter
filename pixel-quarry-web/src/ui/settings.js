@@ -13,6 +13,8 @@ export const DEFAULTS = {
   fps: false,
   holdRate: 5,           // balls per second while holding
   autosave: true,
+  haptics: true,         // phone vibration for big moments
+  weather: true,         // day, night and rain in the sky
 };
 
 const clone = (o) => JSON.parse(JSON.stringify(o));

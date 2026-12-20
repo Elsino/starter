@@ -26,6 +26,8 @@ h1,h2,.num,button{font-family:"Lilita One",Nunito,system-ui,sans-serif;font-weig
 .pop.ore13{color:#9ff8ff;font-size:26px;text-shadow:0 2px 0 #0a3a4a,0 0 14px rgba(120,240,255,.8)}
 .pop.chest{color:#ffd34d;font-size:30px;text-shadow:0 3px 0 #4a2a06,0 0 18px rgba(255,200,60,.9)}
 .pop.crystal{color:#e2b6ff;font-size:34px;text-shadow:0 3px 0 #3a0a5a,0 0 20px rgba(200,120,255,.9)}
+.pop.relic{color:#fff1d0;font-size:26px;text-shadow:0 3px 0 #5a4020,0 0 16px rgba(255,230,170,.8)}
+.pop.critter{color:#ffc27a;font-size:22px;text-shadow:0 2px 0 #4a2006,0 0 12px rgba(255,160,80,.7)}
 .pop.combo{color:#7ff0c8;font-size:28px;text-shadow:0 3px 0 #08382a,0 0 16px rgba(100,255,200,.7)}
 /* weapons */
 #weapons{position:absolute;left:44px;bottom:10px;display:flex;gap:6px;z-index:2;padding:6px;border-radius:18px;background:linear-gradient(180deg,rgba(38,26,18,.62),rgba(18,12,8,.62));border:1px solid rgba(255,220,160,.13);box-shadow:0 8px 24px rgba(0,0,0,.35);backdrop-filter:blur(8px)}
@@ -111,6 +113,78 @@ body.zen{grid-template-columns:minmax(0,1fr)}
 body.zen #panel,body.zen #bar,body.zen #weapons,body.zen #tools,body.zen #ruler,body.zen #marker,body.zen #hint{display:none!important}
 body.zen #stage{border:0}
 #shopToggle{display:none!important}
+
+/* boss gate health */
+#gateBar{position:absolute;left:50%;top:84px;transform:translateX(-50%);width:min(420px,calc(100% - 80px));padding:8px 14px 9px;border-radius:14px;background:linear-gradient(180deg,rgba(30,32,40,.82),rgba(14,15,20,.82));border:1px solid rgba(160,200,255,.28);box-shadow:0 8px 24px rgba(0,0,0,.4);pointer-events:none;text-align:center;backdrop-filter:blur(6px)}
+#gateBar[hidden]{display:none}
+#gateBar b{font:20px "Lilita One",sans-serif;font-weight:400;color:#bfe0ff;letter-spacing:.02em}
+#gateBar small{display:block;font:700 12px Nunito,sans-serif;color:#9fb0c4;margin-top:3px}
+.gmeter{height:10px;border-radius:6px;background:#1c1f28;margin-top:5px;overflow:hidden;box-shadow:inset 0 1px 2px rgba(0,0,0,.6)}
+.gmeter i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#ff5a3c,#ffb347 45%,#7fe3ff);transition:width .15s}
+body.zen #gateBar{display:none!important}
+/* goals */
+#goals{display:grid;gap:6px;margin-bottom:12px}
+.goal{display:grid;grid-template-columns:1fr auto;gap:2px 8px;align-items:baseline;padding:8px 10px;border-radius:10px;background:rgba(255,230,190,.05);border:1px solid rgba(255,220,160,.1);font:700 13px Nunito,sans-serif}
+.goal b{font:15px "Lilita One",sans-serif;font-weight:400;color:var(--gold);white-space:nowrap}
+.goal .meter{grid-column:1/-1;height:6px;margin-top:3px}
+.goal .meter i,.meter i{display:block;height:100%;background:linear-gradient(90deg,#5fd38a,#a8f07a);border-radius:inherit}
+.goals-h{display:flex;justify-content:space-between;align-items:center}
+.goals-h button{min-height:36px;padding:0 12px;border-radius:10px;border:2px solid var(--line);background:var(--panel2);color:var(--gold);font-size:15px;cursor:pointer}
+.goals-h button:hover{border-color:var(--gold)}
+h4.paths{margin:4px 0 -2px;font:700 12px Nunito,sans-serif;color:var(--cyan);text-transform:uppercase;letter-spacing:.08em}
+.up.spec{border-style:dashed}
+.up.spec .up-ico{color:var(--cyan)}
+/* daily challenge timer */
+#dailyChip{border-color:#6fe3d6}#dailyChip .num{color:#9ff8ef}
+#dailyChip.low .num{color:#ff9d86;animation:frz .5s ease-in-out infinite alternate}
+#wp-quake::after{content:"";position:absolute;left:7px;right:7px;bottom:3px;height:3px;border-radius:2px;background:linear-gradient(90deg,#ffb347 calc(var(--charge,1)*100%),rgba(255,255,255,.12) 0)}
+.wpn[hidden]{display:none}
+/* journal */
+.j-h{margin:14px 0 8px;font:20px "Lilita One",sans-serif;font-weight:400;color:var(--gold)}
+.j-h:first-child{margin-top:2px}
+.j-h small{font:700 13px Nunito,sans-serif;color:var(--mute);margin-left:6px}
+.goal-list{display:grid;gap:6px}
+.ach-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px}
+.ach{display:grid;grid-template-columns:30px 1fr;gap:8px;align-items:center;padding:7px 9px;border-radius:10px;background:rgba(255,230,190,.04);border:1px solid rgba(255,220,160,.08);opacity:.55}
+.ach svg{width:26px;height:26px;color:var(--mute)}
+.ach b{display:block;font:15px "Lilita One",sans-serif;font-weight:400}
+.ach small{display:block;font:700 12px Nunito,sans-serif;color:var(--mute)}
+.ach.got{opacity:1;border-color:rgba(245,185,58,.45);background:linear-gradient(180deg,rgba(245,185,58,.14),rgba(245,185,58,.04))}
+.ach.got svg{color:var(--gold);fill:rgba(245,185,58,.3)}
+.museum{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.relic{position:relative;display:grid;justify-items:center;text-align:center;gap:2px;padding:10px 8px;border-radius:12px;background:rgba(0,0,0,.2);border:1px dashed rgba(255,220,160,.14);color:var(--mute)}
+.relic .rel-ico{width:46px;height:46px;padding:8px;border-radius:50%;background:rgba(255,230,190,.05)}
+.relic b{font:15px "Lilita One",sans-serif;font-weight:400}
+.relic small{font:700 12px Nunito,sans-serif}
+.relic em{position:absolute;top:6px;right:8px;font:700 12px Nunito,sans-serif;font-style:normal;color:var(--gold)}
+.relic.got{border:1px solid rgba(245,185,58,.4);background:radial-gradient(circle at 50% 25%,rgba(245,185,58,.18),rgba(0,0,0,.15) 70%);color:var(--ink)}
+.relic.got .rel-ico{color:#ffe3a3;background:rgba(245,185,58,.15);box-shadow:0 0 18px rgba(245,185,58,.25)}
+.relic.got small{color:var(--mute)}
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px}
+.stat-grid div{display:flex;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:9px;background:rgba(255,230,190,.04);font:700 13px Nunito,sans-serif;color:var(--mute)}
+.stat-grid b{font:16px "Lilita One",sans-serif;font-weight:400;color:var(--ink);white-space:nowrap}
+.rebirth-top{display:flex;gap:10px}
+.rebirth-top div{flex:1;padding:10px 14px;border-radius:12px;background:rgba(255,230,190,.05);border:1px solid rgba(255,220,160,.12)}
+.rebirth-top small{display:block;font:700 13px Nunito,sans-serif;color:var(--mute)}
+.rebirth-top b{font:30px "Lilita One",sans-serif;font-weight:400;color:var(--gold)}
+.rebirth-top .shard{color:#d9a8ff}.rebirth-top .shard::after{content:" ◆";font-size:.7em}
+.perks{display:grid;gap:8px}
+.wide-btn{width:100%;margin:6px 0 2px}
+.locked-note{display:flex;gap:8px;align-items:center;color:var(--mute);font-weight:700;padding:10px 12px;border-radius:12px;background:rgba(0,0,0,.2)}
+.locked-note svg{width:22px;height:22px}
+/* small cards: away, daily, layer facts */
+.mini{width:min(440px,100%);text-align:center}
+.mini .sheet-body{padding:6px 22px 18px}
+.mini p{margin:8px 0;color:var(--ink)}
+.mini .big{font:40px "Lilita One",sans-serif;color:var(--gold);margin:6px 0;text-shadow:0 3px 0 #6b3a0c}
+.mini .rule{display:inline-block;margin:4px 0 6px;padding:4px 12px;border-radius:999px;background:rgba(111,227,214,.15);border:1px solid rgba(111,227,214,.5);color:#9ff8ef;font:18px "Lilita One",sans-serif}
+.mini .sheet-foot{justify-content:center}
+.fact-km{color:var(--mute);font-weight:800}
+#win .card{max-width:560px}
+#winShards{color:#d9a8ff;font-weight:800;margin:-10px 0 16px}
+.win-btns{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.win-btns .alt{background:#3a2819;color:var(--ink);box-shadow:0 5px 0 #1d130c;border:2px solid var(--line)}
+#coreFlash{position:fixed;inset:0;z-index:9;pointer-events:none;background:radial-gradient(circle,rgba(255,250,220,.95),rgba(255,200,80,.5) 40%,transparent 75%);opacity:0}
 
 /* side panel */
 #panel{background:var(--panel);display:flex;flex-direction:column;overflow:hidden}
@@ -287,7 +361,8 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
   .grp{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
   .grp h3,.grp p{grid-column:1/-1}
   #weapons{left:auto;right:6px;bottom:72px;flex-direction:column;gap:4px;padding:4px;border-radius:14px}
-  .wpn{width:52px;height:52px}.wpn kbd{display:none}.wpn .wn{font-size:12px}.wpn svg{width:20px;height:20px}
+  #weapons{max-height:calc(100% - 150px);overflow-y:auto;scrollbar-width:none}
+  .wpn{width:50px;height:46px;flex:none;padding:2px 1px 4px}.wpn kbd{display:none}.wpn .wn{font-size:11px}.wpn .wc{font-size:9px}.wpn svg{width:18px;height:18px}
   #hint{bottom:112px}
   #shopToggle{display:inline-flex!important;background:rgba(245,185,58,.14)!important;color:var(--gold)!important}
   #tools{left:6px;right:6px;bottom:6px;justify-content:space-between;gap:2px;padding:4px;border-radius:14px;overflow-x:auto;scrollbar-width:none}
@@ -310,6 +385,9 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
   #ruler{width:120px}
   #showUi{right:6px;top:6px}
   #toast{top:auto;bottom:70px}
+  #gateBar{top:auto;bottom:66px;width:calc(100% - 80px);left:8px;transform:none;padding:5px 10px 6px}
+  #gateBar b{font-size:16px}#gateBar small{display:none}
+  #journalBtn{display:none!important}
   #toast b{font-size:19px}
 }
 @media (max-width:520px){.grp{grid-template-columns:1fr}}
@@ -330,7 +408,9 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
     <div class="chip"><svg class="ci" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><path d="M9.5 9.5a3 3 0 0 1 3-1.5"/></svg><div class="cv"><small>Balls</small><span class="num" id="balls">0</span></div></div>
     <div class="chip" id="comboChip" hidden><div class="cv"><small>Combo</small><span class="num" id="combo">0</span></div></div>
     <div class="chip" id="frenzyChip" hidden><div class="cv"><small>Frenzy</small><span class="num" id="frenzy">×2</span></div></div>
+    <div class="chip" id="dailyChip" hidden><div class="cv"><small>Daily · left</small><span class="num" id="dailyLeft">10:00</span></div></div>
   </div>
+  <div id="gateBar" hidden><b id="gateName">Gate</b><div class="gmeter"><i id="gateHp"></i></div><small id="gateTxt"></small></div>
   <div id="weapons" role="radiogroup" aria-label="Weapon"></div>
   <div id="lens" hidden><span id="lensZoom">×6</span></div>
   <div id="toast" hidden></div>
@@ -347,6 +427,7 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
     <button id="lensBtn" class="ico" type="button" aria-pressed="false" aria-label="Magnifier" title="Magnifier (Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="12" height="12" rx="3"/><path d="M14 14l6.5 6.5M7 9.5h5M9.5 7v5"/></svg></button>
     <i class="sep" aria-hidden="true"></i>
     <button id="mute" class="ico" type="button" aria-pressed="false" aria-label="Mute all sound" title="Mute (M)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" class="fill"/><path class="w1" d="M16 9.5a3.5 3.5 0 0 1 0 5"/><path class="w2" d="M18.5 7a7 7 0 0 1 0 10"/><path class="x" d="M16 9l5 6m0-6l-5 6"/></svg></button>
+    <button id="journalBtn" class="ico" type="button" aria-label="Journal: goals, museum, stats and rebirth" title="Journal (J)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11M9 8h6"/></svg></button>
     <button id="settingsBtn" class="ico" type="button" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"/><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.5 7.5 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.5 7.5 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.5 7.5 0 0 0 1.7 1l.3 2.5h4l.4-2.5a7.5 7.5 0 0 0 1.7-1l2.4 1 2-3.4z"/></svg></button>
     <button id="hideUi" class="ico" type="button" aria-label="Hide the interface" title="Hide the interface (H)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.8"/><path d="M4 20 20 4"/></svg></button>
     <button id="menuBtn" class="ico" type="button" aria-label="Menu" title="Menu (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
@@ -360,6 +441,8 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
       <div id="mmBox"><canvas id="minimap" aria-label="Minimap: click to jump"></canvas><div id="mmView"></div></div>
       <div id="mmLayers"></div>
     </div>
+    <div class="goals-h"><h2>Goals</h2><button id="panelJournal" type="button">Journal</button></div>
+    <div id="goals"></div>
     <h2>Upgrades</h2>
     <div id="shop"></div>
     <div class="game-btns"><button id="saveBtn" type="button">Save</button><button id="newBtn" type="button">New game</button></div>
@@ -388,6 +471,8 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
     <p id="lead">6,371 km of rock between sea level and the center of the Earth. Drop bouncing balls, let them dig, and spend what you mine on bigger, harder, faster balls until you reach the core.</p>
     <nav class="menu-btns" aria-label="Main menu">
       <button id="startBtn" class="primary" type="button" disabled>Loading…</button>
+      <button id="menuDaily" type="button">Daily challenge</button>
+      <button id="menuJournal" type="button">Journal</button>
       <button id="menuNew" type="button" hidden>New game</button>
       <button id="menuSettings" type="button">Settings</button>
       <button id="menuHelp" type="button">How to play</button>
@@ -400,7 +485,8 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
     <h1>Center of the Earth</h1>
     <p>You dug 6,371 km from sea level to the very middle of the planet.</p>
     <div id="winStats"></div>
-    <div class="win-btns"><button id="keepBtn" type="button">Keep digging</button></div>
+    <p id="winShards"></p>
+    <div class="win-btns"><button id="rebirthBtn" type="button">New world</button><button id="keepBtn" class="alt" type="button">Keep digging</button></div>
   </div>
 </div>
 
@@ -428,17 +514,20 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
           <div class="seg" data-set="particles" role="group" aria-label="Particles"><button type="button" data-v="off">Off</button><button type="button" data-v="low">Low</button><button type="button" data-v="full">Full</button></div></div>
         <label class="tog"><input type="checkbox" data-set="shake"><span class="sw"></span><span><b>Screen shake</b><small>For explosions and gold</small></span></label>
         <label class="tog"><input type="checkbox" data-set="popups"><span class="sw"></span><span><b>Coin numbers</b><small>Floating +coins when ore breaks</small></span></label>
+        <label class="tog"><input type="checkbox" data-set="weather"><span class="sw"></span><span><b>Day, night and rain</b><small>The sky above the quarry changes over time</small></span></label>
         <label class="tog"><input type="checkbox" data-set="fps"><span class="sw"></span><span><b>Show frame rate</b><small>A small FPS counter in the corner</small></span></label>
       </section>
       <section id="tab-gameplay" role="tabpanel" aria-labelledby="t-gameplay" hidden>
         <div class="set-row col"><span><b>Hold-to-drop speed</b><small>Balls per second while you hold the mouse or a finger down</small></span>
           <div class="rng-row"><input type="range" id="holdRate" class="rng" min="1" max="12" step="1" aria-label="Hold-to-drop speed"><output id="holdRateVal"></output></div></div>
+        <label class="tog"><input type="checkbox" data-set="haptics"><span class="sw"></span><span><b>Vibration</b><small>Phones buzz for blasts, treasure, gates and quakes</small></span></label>
         <label class="tog"><input type="checkbox" data-set="autosave"><span class="sw"></span><span><b>Autosave</b><small>Saves every 20 seconds and when you leave</small></span></label>
       </section>
       <section id="tab-controls" role="tabpanel" aria-labelledby="t-controls" hidden>
     <div class="keys big-keys">
       <kbd>Click</kbd> / hold: use the selected weapon<br>
-      <kbd>1</kbd> balls · <kbd>2</kbd> bomb · <kbd>3</kbd> drill · <kbd>4</kbd> laser<br>
+      <kbd>1</kbd> balls · <kbd>2</kbd> bomb · <kbd>3</kbd> splitter · <kbd>4</kbd> drill · <kbd>5</kbd> laser · <kbd>6</kbd> magnet · <kbd>7</kbd> earthquake<br>
+      <kbd>J</kbd>: journal (goals, museum, stats, rebirth)<br>
       <kbd>Wheel</kbd>: zoom where you point (up to ×10) · <kbd>Z</kbd>: magnifier<br>
       <kbd>Shift</kbd>+<kbd>Wheel</kbd>, <kbd>W</kbd><kbd>S</kbd> or <kbd>Space</kbd>+drag: scroll<br>
       <kbd>Right-drag</kbd>: pan · <kbd>F</kbd>: fit width · <kbd>M</kbd>: mute · <kbd>F5</kbd>: save<br>
@@ -452,6 +541,28 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
   </div>
 </div>
 
+<div id="journal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="journalTitle">
+  <div class="sheet">
+    <header class="sheet-head"><h2 id="journalTitle">Journal</h2><button id="journalClose" class="x" type="button" aria-label="Close the journal">×</button></header>
+    <div class="tabs" role="tablist" aria-label="Journal sections">
+      <button role="tab" data-tab="goals" type="button">Goals</button>
+      <button role="tab" data-tab="museum" type="button">Museum</button>
+      <button role="tab" data-tab="stats" type="button">Stats</button>
+      <button role="tab" data-tab="rebirth" type="button">Rebirth</button>
+    </div>
+    <div class="sheet-body" id="journalBody" role="tabpanel" tabindex="0"></div>
+    <footer class="sheet-foot"><span></span><button id="journalDone" class="primary" type="button">Done</button></footer>
+  </div>
+</div>
+
+<div id="card" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="cardTitle">
+  <div class="sheet mini">
+    <header class="sheet-head" style="justify-content:center"><h2 id="cardTitle"></h2></header>
+    <div class="sheet-body" id="cardBody"></div>
+    <footer class="sheet-foot" id="cardFoot"></footer>
+  </div>
+</div>
+
 <div id="help" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="helpTitle">
   <div class="sheet narrow">
     <header class="sheet-head"><h2 id="helpTitle">How to play</h2><button id="helpClose" class="x" type="button" aria-label="Close">×</button></header>
@@ -459,8 +570,10 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
       <p><b>1. Drop balls.</b> Click or tap the ground. Hold to keep dropping, or press <b>Drop all</b>. Each ball costs 2 coins; when you are broke you still get a free ball every few seconds.</p>
       <p><b>2. Dig.</b> The ground is made of blocks. The top rows break in one hit; deeper blocks take more hits and pay more. Every hit cracks a block a bit more until it bursts. Copper, silver, gold and diamond pay much more. Red striped TNT blows a crater.</p>
       <p><b>3. Look for treasure.</b> Gold-banded <b>chests</b> are full of coins. Glowing violet <b>power crystals</b> start a frenzy: double damage for a while. Break many blocks quickly for a <b>combo</b> bonus.</p>
-      <p><b>4. Weapons.</b> Pick a weapon on the weapon bar (or keys 1–4). <b>Bombs</b> blow up on contact, <b>drills</b> grind straight down, and the <b>laser</b> burns a column from the sky and recharges by itself. Unlock them in the Upgrades panel; each has its own upgrades.</p>
-      <p><b>5. Upgrade.</b> Damage makes every weapon stronger. Critical hits, ore luck, the prospector and treasure hunter make you richer.</p>
+      <p><b>4. Weapons.</b> Pick a weapon on the weapon bar (or keys 1–7). <b>Bombs</b> blow up on contact, <b>splitters</b> burst into a spray of balls on hard rock, <b>drills</b> grind straight down, the <b>laser</b> burns a column from the sky, <b>magnets</b> fly to ore and make it pay more, and the <b>earthquake</b> cracks every block on screen. Unlock them in the Upgrades panel; each has its own upgrades and a choice of two paths.</p>
+      <p><b>5. Upgrade.</b> Damage makes every weapon stronger. <b>Auto-miners</b> are little robots that dig by themselves, even while you are away.</p>
+      <p><b>Watch out below.</b> Sand and gravel slide when you dig under them, flooded caves pour out, and lava pockets glow deeper down. Bats and ember wisps fly in open caves: hit one with a ball for a bonus. Pale fossil blocks hold relics for your museum. An armoured <b>gate</b> blocks the way into each deeper layer: everything you throw at it wears down its health bar.</p>
+      <p><b>Goals and the journal.</b> Three small goals pay bonuses as you dig; achievements add 1% to all coins for good. Reach the center to earn core shards and start a new, tougher world with permanent perks. Try the <b>daily challenge</b> for a ten-minute dig with a twist.</p>
       <p><b>6. Go deep.</b> The ruler on the left shows the real depth in km. Each layer of the Earth hides its own glowing cave, and your balls light it up as they fly through. Reach the center, 6,371 km down, to win.</p>
       <p><b>Look closer:</b> zoom with the wheel or two fingers, and use the magnifier to see cracks up close. The eye button (or <b>H</b>) hides the whole interface; tap the small eye in the corner to bring it back.</p>
     </div>

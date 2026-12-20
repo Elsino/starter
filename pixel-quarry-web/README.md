@@ -33,12 +33,35 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
 - Wavy layers, harder pockets, caves, copper/silver/gold/diamond ore, TNT blocks
 - **Treasure chests** (coins) and **power crystals** (a frenzy of double damage); **combos** for
   breaking many blocks quickly, with a bonus at each milestone
-- **Weapons** (pick with the weapon bar or keys 1–4), each with its own upgrades:
-  - Balls: capacity, damage, energy, multi-drop, size, bounce, critical hits, auto-dropper
-  - Bombs: explode on contact; blast radius, blast power, cluster bomblets
-  - Drills: fall straight down and grind; bit power, fuel, motor speed
-  - Laser: a beam from the sky that burns down one column and recharges; power, beam time, recharge, width
+- **Weapons** (pick with the weapon bar or keys 1–7; the bar shows what you own plus the next one), each with
+  its own upgrades and a **choice of two paths** (buying one closes the other):
+  - Balls: capacity, damage, energy, multi-drop, size, bounce, critical hits, auto-dropper; heavy or super bouncy
+  - Bombs: explode on contact; blast radius, blast power, cluster bomblets; big bang or carpet bombing
+  - Splitters: burst into a fan of balls on rock they can't break; burst size; shrapnel or chain split
+  - Drills: fall straight down and grind; bit power, fuel, motor speed; twin drills or deep-core bit
+  - Laser: a beam from the sky that burns down one column and recharges; power, beam time, recharge, width; overcharge or long burn
+  - Magnets: steer toward the nearest ore, and ore they break pays extra; range, ore bonus; strong field or golden touch
+  - Earthquake: charges up, then cracks every block on screen; power, recharge; aftershock or seismic charge
+  - Auto-miners: little robots that fall into the shaft and drill on their own; count, drill power, motor speed
   - Extras: ore luck, prospector, treasure hunter, crystal frenzy
+- **Things to find**: sand and gravel that slide when you dig under them; flooded caves that pour out and
+  lava pockets that glow (balls swim slowly through water and burn out in lava); bats and ember wisps that flee
+  from balls and pay a bonus when hit; pale **fossil blocks** with relics for the museum
+- **Boss gates**: an armoured slab with glowing runes right across the field at each deeper layer (Mantle Gate,
+  Deep Gate, Core Gate). Every hit wears down one shared health bar; at zero the whole gate shatters
+- **Goals**: three small targets at a time (break blocks, find ore, reach a combo or a depth, pop critters…), each
+  paying a bonus; **27 achievements**, each adding 1% to all coins for good
+- **Journal** (J): goals and achievements, the **relic museum** (16 relics across the 5 layers), stats for this dig
+  and all time, and **rebirth**: reach the center to earn core shards, start a new, tougher world with a new map,
+  and buy permanent perks (damage, start coins, crits, coins, recharge)
+- **Daily challenge**: the same world for everyone on the same day, one twist (glass balls, bomb day, gold rush,
+  heavy rock, head start) and ten minutes; your best score per day is kept
+- **While you were away**: coming back pays half of your recent income for up to 8 hours
+- **Layer cards** with a real fact the first time you break into each layer of the Earth
+- **Sky**: an 8-minute day with sunset, night stars and a moon, and rain now and then (can be turned off)
+- **Music** with its own theme for each layer (calm crust, dark lower mantle, pulsing outer core, shimmering inner core)
+- **Slow motion** and a flash as the last block before the center breaks; **phone vibration** for blasts,
+  treasure, gates, quakes and achievements (Settings → Gameplay)
 - The field is still stored as 10M bytes in 160 chunks (256×256), generated from a seed on demand
 - **Realistic blocks**: every material has a baked photo-like texture (grass blades, pebbly soil, layered
   clay with drying cracks, granite with hairline fractures, dark mantle rock with green crystals, ore nuggets,
@@ -107,7 +130,9 @@ Open http://localhost:8000. Edit any file in `src/` and refresh.
 | Input | Action |
 |---|---|
 | Click / hold | Use the selected weapon at the cursor |
-| 1 2 3 4 | Balls, bomb, drill, laser |
+| 1–7 | Balls, bomb, splitter, drill, laser, magnet, earthquake |
+| J | Journal (goals, museum, stats, rebirth) |
+| H | Hide or show the interface |
 | Wheel | Zoom in/out where you point (up to ×10) |
 | Z or Magnifier button | Magnifier lens that follows the cursor |
 | Shift + wheel, W/S, arrows | Scroll |
@@ -130,13 +155,15 @@ src/
     generator.js       seeded terrain
     balls.js           ball physics (typed arrays)
     economy.js         coins and the UPGRADES table (tune costs here)
-    game.js            ties it together: drop(), step(), generate()
+    progress.js        relics, perks, achievements, daily rules, layer facts
+    game.js            ties it together: drop(), step(), generate(), gates, critters, robots, goals
     materials.js noise.js rng.js
   render/view.js       three.js: chunk textures + fake-3D shader, balls, debris, camera
   render/background.js sky, clouds and the glowing caverns behind the rock
   ui/popups.js         floating coin numbers
   ui/hud.js            top bar, shop, minimap
   ui/settings.js       settings window and stored settings
+  ui/journal.js        lasting progress (localStorage) and the Journal window
   audio/sfx.js         Web Audio mixer (channels, limiter, meter), sounds and music
   save/save.js         IndexedDB save/load with gzip
   main.js              boot, input, main loop
@@ -147,7 +174,7 @@ tools/
 
 ## Balancing
 ```bash
-node tools/balance.mjs 70     # 70 simulated minutes in ~25 s; the bot also uses bombs, drills and the laser
+node tools/balance.mjs 70     # 70 simulated minutes; the bot also uses every weapon, and reports each gate
 ```
 Prints coins, blocks mined, deepest point and upgrade levels each minute. Change numbers in
 `src/core/economy.js` (`UPGRADES`, `recompute()`), block health and value in `src/core/materials.js` (`blockHp`, `depthValue`), then run it again.

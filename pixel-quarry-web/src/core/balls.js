@@ -1,8 +1,8 @@
 // Everything that flies: balls, bombs, drills and bomblets, in flat typed arrays (no object per ball).
 import { GRAVITY, MAX_SPEED, MIN_KICK, MAX_BALLS, MAX_AGE, PLOW_DRAG, BSHIFT, BLOCK } from '../config.js';
-import { HARDNESS } from './materials.js';
+import { HARDNESS, SOLID, WATER, LAVA, isOre } from './materials.js';
 
-export const BALL = 0, BOMB = 1, DRILL = 2, BOMBLET = 3;
+export const BALL = 0, BOMB = 1, DRILL = 2, BOMBLET = 3, MAGNET = 4, SPLIT = 5;
 
 // scratch: the blocks one ball touches in one sub-step, and how many of their pixels
 const tbx = new Int32Array(64), tby = new Int32Array(64);
@@ -17,7 +17,11 @@ export class Balls {
     this.dmg = new Float32Array(n); this.age = new Float32Array(n);
     this.rest = new Float32Array(n);
     this.kind = new Uint8Array(n);
-    this.cool = new Float32Array(n);  // drills: time until the next turn of the bit
+    this.cool = new Float32Array(n);  // drills: time until the next turn of the bit; magnets: next ore scan; splitters: generation
+    this.tx = new Float32Array(n); this.ty = new Float32Array(n); // magnets: the ore they pull toward (tx < 0: none)
+    this.wet = new Uint8Array(n);     // liquid the ball is in (0, WATER or LAVA)
+    this.splashes = [];               // x, y, liquid: a ball just dived into water or lava
+    this.splits = [];                 // splitters that burst: x, y, vx, vy, generation, …
     // impacts this frame (x, y, strength), read by effects; cleared by the renderer
     this.hitMax = 600; this.hitN = 0; this.hits = new Float32Array(this.hitMax * 3);
     // critical hits and drill sparks this frame (x, y), read by effects
@@ -30,9 +34,11 @@ export class Balls {
     if (this.n >= MAX_BALLS) return false;
     const i = this.n++;
     this.px[i] = x; this.py[i] = y; this.vx[i] = vx; this.vy[i] = vy;
-    this.kind[i] = kind; this.age[i] = 0; this.cool[i] = 0;
+    this.kind[i] = kind; this.age[i] = 0; this.cool[i] = 0; this.tx[i] = -1; this.wet[i] = 0;
     this.rest[i] = eco.restitution;
-    if (kind === BALL) { this.r[i] = eco.radius; this.energy[i] = eco.energy; this.dmg[i] = eco.damage; }
+    if (kind === BALL) { this.r[i] = eco.radius; this.energy[i] = eco.energy; this.dmg[i] = eco.damage * eco.ballDmgMul; }
+    else if (kind === MAGNET) { this.r[i] = 5; this.energy[i] = eco.energy * 1.5; this.dmg[i] = eco.damage * 1.5; }
+    else if (kind === SPLIT) { this.r[i] = 5; this.energy[i] = eco.energy; this.dmg[i] = eco.damage * eco.ballDmgMul; }
     else if (kind === BOMB) { this.r[i] = 5.5; this.energy[i] = 1; this.dmg[i] = eco.damage * eco.bombPower; }
     else if (kind === BOMBLET) { this.r[i] = 3.5; this.energy[i] = 1; this.dmg[i] = eco.damage * eco.bombPower * 0.6; }
     else { this.r[i] = 6; this.energy[i] = eco.drillFuel; this.dmg[i] = eco.damage * eco.drillPower; }
@@ -44,6 +50,19 @@ export class Balls {
     this.px[i] = this.px[j]; this.py[i] = this.py[j]; this.vx[i] = this.vx[j]; this.vy[i] = this.vy[j];
     this.r[i] = this.r[j]; this.energy[i] = this.energy[j]; this.dmg[i] = this.dmg[j];
     this.age[i] = this.age[j]; this.rest[i] = this.rest[j]; this.kind[i] = this.kind[j]; this.cool[i] = this.cool[j];
+    this.tx[i] = this.tx[j]; this.ty[i] = this.ty[j]; this.wet[i] = this.wet[j];
+  }
+
+  /** Magnets look for the nearest ore block within range. */
+  seekOre(i, field, range) {
+    const bx0 = Math.floor(this.px[i] / BLOCK), by0 = Math.floor(this.py[i] / BLOCK), rb = Math.ceil(range / BLOCK);
+    let best = range * range, tx = -1, ty = -1;
+    for (let by = by0 - rb; by <= by0 + rb; by++) for (let bx = bx0 - rb; bx <= bx0 + rb; bx++) {
+      if (!isOre(field.block(bx, by))) continue;
+      const dx = (bx + 0.5) * BLOCK - this.px[i], dy = (by + 0.5) * BLOCK - this.py[i], d = dx * dx + dy * dy;
+      if (d < best) { best = d; tx = (bx + 0.5) * BLOCK; ty = (by + 0.5) * BLOCK; }
+    }
+    this.tx[i] = tx; this.ty[i] = ty;
   }
 
   /** Damage for one hit, with the frenzy multiplier and a chance of a critical hit. */
@@ -65,6 +84,18 @@ export class Balls {
       const R = this.r[i], R2 = R * R;
       let energy = this.energy[i];
       if (kind === DRILL) { vx = 0; this.cool[i] -= dt; }
+      if (kind === MAGNET) { // pulled toward the nearest ore
+        if ((this.cool[i] -= dt) <= 0) { this.cool[i] = 0.15; this.seekOre(i, field, eco.magnetRange); }
+        if (this.tx[i] >= 0) {
+          const dx = this.tx[i] - px, dy = this.ty[i] - py, d = Math.hypot(dx, dy) + 1;
+          vx += (dx / d) * 1500 * dt; vy += (dy / d) * 1500 * dt - g * 0.6;
+        }
+      }
+      if (this.wet[i]) { // liquids slow balls down; lava also melts them
+        const k = this.wet[i] === LAVA ? 0.9 : 0.94;
+        vx *= k; vy = vy * k - g * 0.55;
+        if (this.wet[i] === LAVA) energy -= 40 * dt;
+      }
       let sp = Math.hypot(vx, vy);
       if (sp > MAX_SPEED) { vx *= MAX_SPEED / sp; vy *= MAX_SPEED / sp; sp = MAX_SPEED; }
       // Sub-steps no longer than 3/4 of the radius: the ball can never skip a pixel.
@@ -72,7 +103,7 @@ export class Balls {
       const sx = (vx * dt) / steps, sy = (vy * dt) / steps;
       for (let s = 0; s < steps; s++) {
         const nx = px + sx, ny = py + sy;
-        let ax = 0, ay = 0, solid = 0, held = 0, nb = 0, hard = 0;
+        let ax = 0, ay = 0, solid = 0, held = 0, nb = 0, hard = 0, liquid = 0;
         const x0 = Math.floor(nx - R), x1 = Math.floor(nx + R);
         const y0 = Math.floor(ny - R), y1 = Math.floor(ny + R);
         for (let y = y0; y <= y1; y++) {
@@ -81,13 +112,17 @@ export class Balls {
             const dx = x + 0.5 - nx;
             if (dx * dx + dy * dy > R2) continue;
             const id = field.get(x, y);
-            if (id === 0) continue;
+            if (!SOLID[id]) { if (id) liquid = id; continue; }
             solid++; ax -= dx; ay -= dy;
             const bx = x >> BSHIFT, by = y >> BSHIFT;
             let k = 0;
             while (k < nb && (tbx[k] !== bx || tby[k] !== by)) k++;
             if (k === nb && nb < 64) { tbx[nb] = bx; tby[nb] = by; nb++; hard += HARDNESS[id]; }
           }
+        }
+        if (liquid !== this.wet[i]) {
+          if (liquid && this.splashes.length < 120) this.splashes.push(nx, ny, liquid);
+          this.wet[i] = liquid;
         }
         if (solid === 0) { px = nx; py = ny; continue; }
 
@@ -121,7 +156,14 @@ export class Balls {
         for (let k = 0; k < nb; k++) {
           const hx = (tbx[k] + 0.5) * BLOCK, hy = (tby[k] + 0.5) * BLOCK;
           const broke = field.hitBlock(tbx[k], tby[k], this.hitPower(i, hx, hy, eco, rand));
-          if (broke) earned += eco.blockValue(broke, hy); else held++;
+          if (broke) earned += eco.blockValue(broke, hy) * (kind === MAGNET && isOre(broke) ? eco.magnetPay : 1);
+          else held++;
+        }
+        // splitters burst into several balls the first time they hit something they can't break
+        if (kind === SPLIT && held > 0) {
+          this.splits.push(nx, ny, vx, vy, this.cool[i]);
+          energy = 0;
+          break;
         }
         // Plowing: every block we touched broke, so push on into the hole, slowed by drag.
         if (held === 0 && energy > 0) {

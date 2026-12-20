@@ -1,32 +1,52 @@
 // Boot: wires the game, the three.js view, the HTML interface and input together.
 import { DT, W, H } from './config.js';
 import { Game } from './core/game.js';
-import { View, MAX_ZOOM } from './render/view.js';
+import { View } from './render/view.js';
 import { Hud } from './ui/hud.js';
-import { startAudio, frameSounds, buySound, boomSound, clickSound, setMuted, isMuted, suspendAudio, setMusicDepth, outputLevel,
-  critSound, drillSound, bombDropSound, chestSound, crystalSound, comboSound, setLaserHum, laserWobble } from './audio/sfx.js';
+import { startAudio, frameSounds, buySound, boomSound, clickSound, setMuted, isMuted, suspendAudio, setMusicDepth, setMusicLayer, outputLevel,
+  critSound, drillSound, bombDropSound, chestSound, crystalSound, comboSound, setLaserHum, laserWobble,
+  splitSound, splashSound, slideSound, critterSound, relicSound, goalSound, achievementSound, quakeSound, gateSound } from './audio/sfx.js';
 import { loadSettings, saveSettings, applyAudio, SettingsUI } from './ui/settings.js';
 import { saveGame, loadGame, deleteSave, within } from './save/save.js';
-import { isOre, GOLD, DIAMOND } from './core/materials.js';
-import { UPGRADES } from './core/economy.js';
-import { fmt } from './ui/format.js';
+import { isOre, GOLD, DIAMOND, GATES, LAYERS, WORLD, layerAt, kmAt } from './core/materials.js';
+import { UPGRADES, WEAPONS, WEAPON_NAMES } from './core/economy.js';
+import { makeMods, dayKey, dailyRule, DAILY_SECONDS, startCoins, shardsFor, ACHIEVEMENTS, LAYER_FACTS, RELICS, PERKS, perkCost } from './core/progress.js';
+import { loadMeta, saveMeta, Journal } from './ui/journal.js';
+import { fmt, fmtWhole, fmtKm } from './ui/format.js';
 import { Popups } from './ui/popups.js';
+
+const MODE_KEY = 'pq-mode'; // set just before a reload: 'daily' starts the daily challenge
+const AWAY_CAP = 8 * 3600;  // offline earnings stop after 8 hours
 
 async function start(hotData = {}) {
   const canvas = document.getElementById('game');
   const stage = document.getElementById('stage');
+  const meta = loadMeta();
+  let mode = '';
+  try { mode = sessionStorage.getItem(MODE_KEY) || ''; sessionStorage.removeItem(MODE_KEY); } catch {}
+  const daily = mode === 'daily';
+  const today = dayKey(), rule = daily ? dailyRule(today) : null;
   // A saved run in this browser wins; otherwise fall back to what the page kept across an update.
-  const save = hotData.fresh ? null : await within(2500, loadGame());
-  const saved = save ? { zoom: hotData.zoom, camY: hotData.camY } : hotData;
-  const game = new Game((save && save.seed) || saved.seed || 20261220);
-  if (save) game.restore(save); else game.eco.load(saved.eco);
+  const save = hotData.fresh || daily ? null : await within(2500, loadGame());
+  const saved = save ? { zoom: hotData.zoom, camY: hotData.camY } : daily ? {} : hotData;
+  // later worlds: tougher rock (and richer, through the mods)
+  WORLD.hpMul = daily ? (rule.id === 'heavy' ? 1.5 : 1) : 1 + 0.25 * (meta.world - 1);
+  const seed = daily ? today : (save && save.seed) || saved.seed || meta.seed || 20261220;
+  const game = new Game(seed, {
+    mods: makeMods(meta, rule), limit: daily ? DAILY_SECONDS : 0,
+    startCoins: daily ? (rule.id === 'rich' ? 2000 : 30) : startCoins(meta.perks.rich || 0),
+  });
+  if (save) game.restore(save); else if (!daily) game.eco.load(saved.eco);
+  if (daily && rule.id === 'bombs') { game.eco.level.bomb = 1; game.eco.recompute(); }
+  game.hasRelic = (id) => !!meta.relics[id];
   game.generate(120, 0); // the first rows before the first frame
 
   const settings = loadSettings();
   applyAudio(settings);
   const view = new View(canvas, game);
-  window.pq = { game, view }; // handy in the browser console: pq.game.eco.coins = 1e6
-  const WEAPON_NAMES = { ball: 'Balls', bomb: 'Bombs', drill: 'Drills', laser: 'The laser' };
+  window.pq = { game, view, meta }; // handy in the browser console: pq.game.eco.coins = 1e6
+  const buzz = (p) => { if (settings.haptics && navigator.vibrate) try { navigator.vibrate(p); } catch {} };
+  const refreshMods = () => { game.eco.mods = makeMods(meta, rule); game.eco.recompute(); };
   const selectWeapon = (w) => {
     if (!game.eco.has(w)) {
       const u = UPGRADES.find((x) => x.id === w);
@@ -40,7 +60,8 @@ async function start(hotData = {}) {
     if (!game.eco.buy(id)) return;
     buySound();
     // a new weapon is picked right away
-    if (['bomb', 'drill', 'laser'].includes(id)) { game.weapon = id; hud.toast(`${WEAPON_NAMES[id]} unlocked`, 'Selected. Tap the ground to use it; switch with the weapon bar or keys 1–4', 4); }
+    if (WEAPONS.includes(id)) { game.weapon = id; hud.toast(`${WEAPON_NAMES[id]} unlocked`, `Selected. Tap the ground to use it; switch with the weapon bar or keys 1–${WEAPONS.length}`, 4); }
+    if (id === 'miners' && game.eco.level.miners === 1) hud.toast('Your first robot', 'It digs on its own, and keeps digging while you are away', 4);
   }, selectWeapon);
   /** Uses the selected weapon at screen x, with its sound. */
   const useWeapon = (sx) => {
@@ -63,13 +84,13 @@ async function start(hotData = {}) {
   view.clampCamera();
 
   let fresh = false;
-  window.claude?.hot?.snapshot(() => (fresh ? { fresh: true } : { seed: game.seed, eco: game.eco.toJSON(), zoom: view.zoom, camY: view.camY }));
+  window.claude?.hot?.snapshot(() => (fresh || daily ? { fresh: true } : { seed: game.seed, eco: game.eco.toJSON(), zoom: view.zoom, camY: view.camY }));
 
-  // ── saving ─────────────────────────────────────────────────────────────
+  // ── saving (a daily challenge is never saved) ──────────────────────────
   const savedEl = document.getElementById('saved');
   let saving = false;
   const doSave = async (show) => {
-    if (saving || fresh || game.eco.balls === 0) return;
+    if (saving || fresh || daily || game.eco.balls === 0) return;
     saving = true;
     try { await saveGame(game); if (show) { savedEl.textContent = 'Saved'; savedEl.hidden = false; setTimeout(() => { savedEl.hidden = true; }, 1400); } }
     catch { savedEl.textContent = 'Saving is not available in this browser'; savedEl.hidden = false; }
@@ -79,12 +100,21 @@ async function start(hotData = {}) {
   addEventListener('visibilitychange', () => {
     const hidden = document.visibilityState === 'hidden';
     if (hidden && settings.autosave) doSave(false);
+    if (hidden) saveMeta(meta);
     suspendAudio(hidden && settings.bgMute);
   });
-  addEventListener('pagehide', () => { if (settings.autosave) doSave(false); });
+  addEventListener('pagehide', () => { if (settings.autosave) doSave(false); saveMeta(meta); });
   addEventListener('keydown', (e) => { if (e.code === 'F5' && !e.ctrlKey) { e.preventDefault(); doSave(true); } });
   document.getElementById('saveBtn').addEventListener('click', () => doSave(true));
+  /** Reloads into normal play or into the daily challenge (the current dig is saved first). */
+  const reloadInto = async (m) => {
+    if (m) { await doSave(false); try { sessionStorage.setItem(MODE_KEY, m); } catch {} }
+    saveMeta(meta);
+    fresh = true; // nothing from this page carries over
+    location.reload();
+  };
   for (const btn of [document.getElementById('newBtn'), document.getElementById('menuNew')]) {
+    if (daily) { btn.textContent = 'Back to my dig'; btn.addEventListener('click', () => { clickSound(); reloadInto(''); }); continue; }
     let armed = 0;
     btn.addEventListener('click', async () => {
       clickSound();
@@ -94,15 +124,23 @@ async function start(hotData = {}) {
         return;
       }
       fresh = true;
+      saveMeta(meta);
       await within(2000, deleteSave());
       location.reload();
     });
   }
-  if (save) {
+  const lead = document.getElementById('lead');
+  if (daily) {
+    document.getElementById('startBtn').dataset.label = 'Start the challenge';
+    document.getElementById('menuNew').hidden = false;
+    document.getElementById('menuDaily').hidden = true;
+    document.getElementById('saveBtn').hidden = true;
+    lead.textContent = `Daily challenge: ${rule.name}. ${rule.desc} You have ten minutes. Same world for everyone today.`;
+  } else if (save) {
     document.getElementById('startBtn').dataset.label = 'Continue digging';
     document.getElementById('menuNew').hidden = false;
-    document.getElementById('lead').textContent = `Welcome back: ${new Intl.NumberFormat('en').format(save.mined)} rocks mined so far.`;
-  }
+    lead.textContent = `Welcome back: ${new Intl.NumberFormat('en').format(save.mined)} rocks mined so far${meta.world > 1 ? ` in world ${meta.world}` : ''}.`;
+  } else if (meta.world > 1) lead.textContent = `World ${meta.world}: a new map, with tougher rock that pays more. Your perks come with you.`;
 
   // ── input ──────────────────────────────────────────────────────────────
   const pointers = new Map();
@@ -162,6 +200,7 @@ async function start(hotData = {}) {
   }, { passive: false });
 
   const keys = new Set();
+  const anyWindow = () => !overlay.hidden || settingsUI?.isOpen || !help.hidden || journal?.isOpen || !card.hidden;
   addEventListener('keydown', (e) => {
     if (e.target.closest?.('input, textarea')) return;
     keys.add(e.code);
@@ -171,10 +210,14 @@ async function start(hotData = {}) {
     if (e.code === 'Minus' || e.code === 'NumpadSubtract') view.setZoom(view.zoom / 1.25);
     if (e.code === 'KeyF') { view.zoom = view.fitWidth(); view.clampCamera(); }
     if (e.code === 'KeyM') toggleMute();
-    if (e.code === 'KeyH' && started && overlay.hidden && !settingsUI?.isOpen && help.hidden) setZen(!document.body.classList.contains('zen'));
-    const wk = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
-    if (wk >= 0) selectWeapon(['ball', 'bomb', 'drill', 'laser'][wk]);
-    if (e.code === 'Escape' && started) { if (!help.hidden) closeHelp(); else if (overlay.hidden) openMenu(); else resume(); }
+    if (e.code === 'KeyH' && started && !anyWindow()) setZen(!document.body.classList.contains('zen'));
+    if (e.code === 'KeyJ' && started && !anyWindow()) openJournal();
+    const wk = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7'].indexOf(e.code);
+    if (wk >= 0) selectWeapon(WEAPONS[wk]);
+    if (e.code === 'Escape' && started) {
+      if (!help.hidden) closeHelp(); else if (!card.hidden) card.querySelector('[data-esc]')?.click();
+      else if (overlay.hidden) openMenu(); else resume();
+    }
     if (e.code === 'Digit0') { view.camY = 0; view.clampCamera(); }
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
@@ -228,12 +271,102 @@ async function start(hotData = {}) {
   showUi.addEventListener('click', () => { setZen(false, true); clickSound(); });
   try { if (localStorage.getItem('pq-ui-hidden')) setZen(true); } catch {}
 
+  // ── small cards: layer facts, offline earnings, the daily challenge ───
+  const card = document.getElementById('card'), cardTitle = document.getElementById('cardTitle');
+  const cardBody = document.getElementById('cardBody'), cardFoot = document.getElementById('cardFoot');
+  /** Shows a small window; buttons: [{ label, primary, esc, on }]. The game waits while it is open. */
+  const showCard = (title, html, buttons) => {
+    cardTitle.textContent = title;
+    cardBody.innerHTML = html;
+    cardFoot.innerHTML = '';
+    for (const b of buttons) {
+      const el = document.createElement('button');
+      el.type = 'button'; el.textContent = b.label; el.className = b.primary ? 'primary' : 'ghost';
+      if (b.esc) el.dataset.esc = '1';
+      el.addEventListener('click', () => { clickSound(); card.hidden = true; sync(); b.on?.(); });
+      cardFoot.append(el);
+    }
+    card.hidden = false; sync();
+    cardFoot.querySelector('.primary')?.focus();
+  };
+  card.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); card.querySelector('[data-esc]')?.click(); } });
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+  hud.onLayer = (layer) => {
+    setMusicLayer(LAYERS.indexOf(layer));
+    if (!LAYER_FACTS[layer.name] || meta.facts[layer.name] || !running) return false;
+    meta.facts[layer.name] = 1; saveMeta(meta);
+    showCard(`Into the ${layer.name.toLowerCase()}`,
+      `<p class="fact-km">${fmtWhole(layer.km)} km below sea level</p><p>${esc(LAYER_FACTS[layer.name])}</p>`,
+      [{ label: 'Keep digging', primary: true, esc: true }]);
+    return true;
+  };
+
+  // offline earnings: half of what you earned per second when you left, for up to 8 hours
+  const offerAway = () => {
+    if (!save || !save.savedAt || daily) return;
+    const away = Math.min(AWAY_CAP, (Date.now() - save.savedAt) / 1000);
+    const amount = Math.floor((save.income || 0) * away * 0.5);
+    if (away > 60 && amount >= 1) {
+      const h = Math.floor(away / 3600), m = Math.floor((away % 3600) / 60);
+      showCard('While you were away…',
+        `<p>Your quarry kept working for ${h ? `${h} h ` : ''}${m} min${game.eco.miners ? `, and your ${game.eco.miners > 1 ? `${game.eco.miners} robots` : 'robot'} kept digging` : ''}.</p><div class="big">+${fmt(amount)}</div><p class="tip">Half of your recent income, for up to 8 hours.</p>`,
+        [{ label: 'Collect', primary: true, esc: true, on: () => { game.eco.earn(amount); buySound(); } }]);
+    }
+  };
+
+  const openDaily = () => {
+    const r = dailyRule(today), best = meta.daily[today];
+    showCard('Daily challenge',
+      `<span class="rule">${esc(r.name)}</span><p>${esc(r.desc)}</p><p>Ten minutes to earn as many coins as you can. Everyone gets the same world today, and your perks stay at home.</p>${best ? `<p class="tip">Your best today: <b>${fmt(best)}</b> coins</p>` : ''}<p class="tip">Your own dig is saved and waits for you.</p>`,
+      [{ label: 'Not now', esc: true }, { label: 'Start', primary: true, on: () => reloadInto('daily') }]);
+  };
+  document.getElementById('menuDaily').addEventListener('click', () => { clickSound(); openDaily(); });
+
+  let dailyDone = false;
+  const endDaily = () => {
+    dailyDone = true;
+    const score = Math.floor(game.eco.earned), best = meta.daily[today] || 0, record = score > best;
+    if (record) meta.daily[today] = score;
+    saveMeta(meta);
+    buzz([40, 40, 80]); achievementSound();
+    showCard("Time's up!",
+      `<span class="rule">${esc(rule.name)}</span><div class="big">${fmt(score)}</div><p>coins earned in ten minutes${record && best ? ', a new best for today!' : record ? '.' : `. Your best today: ${fmt(best)}.`}</p><p class="tip">Dug to ${fmtKm(Math.max(0, kmAt(game.field.deepest)))}, ${fmtWhole(game.field.mined)} rocks mined.</p>`,
+      [{ label: 'Try again', on: () => reloadInto('daily') }, { label: 'Back to my dig', primary: true, on: () => reloadInto('') }]);
+  };
+
+  // ── the journal: goals, achievements, museum, stats, rebirth ──────────
+  const rebirth = () => {
+    if (!game.wonAt || daily) return;
+    meta.shards += shardsFor(game.wonAt, meta.world);
+    meta.world++;
+    meta.seed = 1 + Math.floor(Math.random() * 2 ** 30);
+    saveMeta(meta);
+    fresh = true;
+    within(2000, deleteSave()).then(() => location.reload());
+  };
+  const journal = new Journal(meta, game, {
+    onPerk: (id) => {
+      const p = PERKS.find((x) => x.id === id), l = meta.perks[id] || 0, c = perkCost(l);
+      if (!p || l >= p.max || meta.shards < c) return;
+      meta.shards -= c; meta.perks[id] = l + 1; saveMeta(meta);
+      refreshMods(); buySound();
+    },
+    onRebirth: rebirth,
+    onClose: () => { clickSound(); sync(); },
+  });
+  const openJournal = (tab) => { clickSound(); journal.open(tab); sync(); };
+  document.getElementById('journalBtn').addEventListener('click', () => openJournal());
+  document.getElementById('panelJournal').addEventListener('click', () => openJournal());
+  document.getElementById('menuJournal').addEventListener('click', () => openJournal());
+
   // ── reaching the center of the Earth ───────────────────────────────────
   let winShown = !!(save && save.wonAt); // already seen in an earlier session
   const winEl = document.getElementById('win');
   const showWin = () => {
     winShown = true;
     const t = game.wonAt, mins = Math.floor(t / 60), hrs = Math.floor(mins / 60);
+    meta.life.cores++; meta.bestCore = meta.bestCore ? Math.min(meta.bestCore, t) : t;
     const stats = [
       [hrs ? `${hrs} h ${mins % 60} min` : `${mins} min`, 'Time to the center'],
       [fmt(game.field.mined), 'Rocks mined'],
@@ -243,15 +376,20 @@ async function start(hotData = {}) {
     const box = document.getElementById('winStats');
     box.innerHTML = '';
     for (const [v, l] of stats) { const d = document.createElement('div'), b = document.createElement('b'), sp = document.createElement('span'); b.textContent = v; sp.textContent = l; d.append(b, sp); box.append(d); }
+    const rb = document.getElementById('rebirthBtn');
+    rb.hidden = daily;
+    document.getElementById('winShards').textContent = daily ? '' : `Start world ${meta.world + 1} to collect ${shardsFor(t, meta.world)} core shards for permanent perks.`;
     winEl.hidden = false;
-    doSave(false);
+    achievementSound(); buzz([80, 60, 160]);
+    doSave(false); saveMeta(meta);
   };
   document.getElementById('keepBtn').addEventListener('click', () => { winEl.hidden = true; });
+  document.getElementById('rebirthBtn').addEventListener('click', () => { clickSound(); rebirth(); });
 
   // ── main loop ──────────────────────────────────────────────────────────
   let running = false, acc = 0, last = performance.now();
   const popups = new Popups(document.getElementById('stage'));
-  let popWait = 0, drillWait = 0;
+  let popWait = 0, drillWait = 0, splitWait = 0, splashWait = 0, slideWait = 0, buzzWait = 0, lastMoved = 0;
   const onScreen = (x, y) => {
     const sx = (x - view.camX) * view.zoom + view.w / 2, sy = (y - view.camY) * view.zoom + view.h / 2;
     return sx > 80 && sx < view.w - 10 && sy > 90 && sy < view.h - 10 ? [sx, sy] : null;
@@ -272,12 +410,13 @@ async function start(hotData = {}) {
   const startBtn = document.getElementById('startBtn');
   const help = document.getElementById('help');
   const fpsEl = document.getElementById('fps');
-  const sync = () => { running = started && !menuOpen && !settingsUI.isOpen && help.hidden; if (running) last = performance.now(); };
+  const sync = () => { running = started && !menuOpen && !settingsUI.isOpen && help.hidden && !journal?.isOpen && card.hidden; if (running) last = performance.now(); };
   const applySettings = (st, what) => {
     if (what === 'audio' || what === 'all') { applyAudio(st); paintMute(); }
     view.setQuality(st.quality);
     view.shakeOn = st.shake;
     view.particles = { off: 0, low: 0.35, full: 1 }[st.particles] ?? 1;
+    view.back.weather = st.weather;
     fpsEl.hidden = !st.fps;
   };
   const settingsUI = new SettingsUI(settings, applySettings);
@@ -288,12 +427,13 @@ async function start(hotData = {}) {
     menuOpen = true; overlay.hidden = false;
     startBtn.textContent = 'Resume';
     document.getElementById('menuNew').hidden = false;
-    document.getElementById('lead').textContent = `Paused. ${new Intl.NumberFormat('en').format(game.field.mined)} rocks mined so far.`;
+    lead.textContent = daily ? `Paused. Daily challenge: ${rule.name}.` : `Paused. ${new Intl.NumberFormat('en').format(game.field.mined)} rocks mined so far.`;
     sync(); clickSound(); startBtn.focus();
   };
   const resume = () => {
     startAudio(); clickSound();
     overlay.hidden = true; menuOpen = false; started = true;
+    setMusicLayer(LAYERS.indexOf(layerAt(view.camY)));
     sync();
   };
   const openHelp = () => { clickSound(); help.hidden = false; sync(); document.getElementById('helpDone').focus(); };
@@ -313,9 +453,28 @@ async function start(hotData = {}) {
   const vu = document.getElementById('vu');
   setInterval(() => { if (settingsUI.isOpen) vu.style.width = Math.round(outputLevel() * 100) + '%'; }, 60);
 
+  // ── lasting progress: lifetime stats and achievements, once a second ───
+  const LIFE = { mined: () => game.field.mined, earned: () => game.eco.earned, balls: () => game.eco.balls, time: () => game.time };
+  const lifeLast = Object.fromEntries(Object.entries(LIFE).map(([k, f]) => [k, f()]));
+  let metaT = 0;
+  setInterval(() => {
+    for (const [k, f] of Object.entries(LIFE)) { const v = f(); meta.life[k] += Math.max(0, v - lifeLast[k]); lifeLast[k] = v; }
+    const got = ACHIEVEMENTS.filter((a) => !meta.ach[a.id] && a.test(game, meta));
+    for (const a of got) meta.ach[a.id] = Date.now();
+    if (got.length) {
+      refreshMods(); achievementSound(); buzz(40);
+      hud.toast(`Achievement: ${got[0].name}`, `${got[0].desc} · +1% coins for good${got.length > 1 ? ` (and ${got.length - 1} more)` : ''}`, 4);
+    }
+    if (got.length || ++metaT >= 5) { metaT = 0; saveMeta(meta); }
+  }, 1000);
+
+  // slow motion as the last block before the center breaks
+  let slow = null;
+  const coreFlash = document.createElement('div'); coreFlash.id = 'coreFlash'; document.body.append(coreFlash);
+
   let idle = 1, fpsN = 0, fpsT = 0;
   view.renderer.setAnimationLoop((now) => {
-    const frame = Math.min(0.1, (now - last) / 1000);
+    let frame = Math.min(0.1, (now - last) / 1000);
     last = now;
     // behind the start screen the picture only needs an occasional refresh: keeps the button responsive
     view.adaptive = running;
@@ -327,14 +486,30 @@ async function start(hotData = {}) {
     if (keys.has('KeyA') || keys.has('ArrowLeft')) view.camX -= sp;
     if (keys.has('KeyD') || keys.has('ArrowRight')) view.camX += sp;
     view.clampCamera();
+    const hw = view.w / 2 / view.zoom, hh = view.h / 2 / view.zoom;
+    game.focus = { x0: view.camX - hw, x1: view.camX + hw, y0: view.camY - hh, y1: view.camY + hh };
 
     if (running) {
+      if (game.wonAt && !winShown) { // the center: time slows, the camera flies in, then the win screen
+        if (!slow) { slow = { t: 0, x: game.field.coreReached?.x ?? W / 2, y: game.field.coreReached?.y ?? H - 8, z: view.zoom }; buzz([30, 30, 30, 30, 200]); }
+        slow.t += frame;
+        const k = Math.min(1, slow.t / 2.2), e = k * k * (3 - 2 * k);
+        view.camX += (slow.x - view.camX) * Math.min(1, frame * 3);
+        view.camY += (slow.y - 40 - view.camY) * Math.min(1, frame * 3);
+        view.zoom = slow.z + (Math.max(slow.z, 3) - slow.z) * e;
+        view.clampCamera();
+        coreFlash.style.opacity = String(Math.max(0, (slow.t - 1.6) / 1.0));
+        if (view.shakeOn) view.shake = Math.max(view.shake, 0.5);
+        frame *= 0.2;
+        if (slow.t > 2.6) { showWin(); coreFlash.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 900, fill: 'forwards' }); }
+      }
       if (dropping) {
         if (performance.now() - (dropping.t || 0) > 220) dropAcc += frame * settings.holdRate;
         while (dropAcc >= 1) { dropAcc--; useWeapon(dropping.x); }
       }
       acc += frame;
       while (acc >= DT) { game.step(DT); acc -= DT; }
+      if (game.over && !dailyDone) endDaily();
     }
     game.generate(5, Math.floor(view.camY / 256));
 
@@ -349,19 +524,23 @@ async function start(hotData = {}) {
       if (b.sparkN && (drillWait -= frame) <= 0) { drillSound(); drillWait = 0.09; }
       setLaserHum(game.lasers.length > 0);
       if (game.lasers.length) laserWobble();
+      if (f.moved > lastMoved && (slideWait -= frame) <= 0) { slideSound(); slideWait = 0.25; }
+      lastMoved = f.moved;
     } else setLaserHum(false);
+    splitWait -= frame; splashWait -= frame; buzzWait -= frame;
     if ((ore === GOLD || ore === DIAMOND) && view.shakeOn) view.shake = Math.max(view.shake, 0.4);
-    // chests, crystals and combos
+    if (running && ore >= GOLD && buzzWait <= 0) { buzz(15); buzzWait = 0.3; }
+    // chests, crystals, combos and everything new
     for (const n of game.notices) {
       if (!running) break;
       const p = onScreen(n.x, n.y);
       if (n.type === 'chest') {
-        chestSound();
+        chestSound(); buzz(30);
         if (p && settings.popups) popups.spawn(p[0], p[1], `Treasure! +${fmt(Math.round(n.amount))}`, 'chest');
         if (view.particles) view.burst(n.x, n.y, [1.0, 0.82, 0.3], 26);
         view.pulse(n.x, n.y, 30);
       } else if (n.type === 'crystal') {
-        crystalSound();
+        crystalSound(); buzz(30);
         if (p && settings.popups) popups.spawn(p[0], p[1], 'FRENZY ×2!', 'crystal');
         if (view.particles) view.burst(n.x, n.y, [0.8, 0.5, 1.0], 34);
         view.pulse(n.x, n.y, 40);
@@ -369,10 +548,36 @@ async function start(hotData = {}) {
       } else if (n.type === 'combo') {
         comboSound(Math.log2(n.amount / 50) | 0);
         if (p && settings.popups) popups.spawn(p[0], Math.max(120, p[1] - 30), `Combo ${fmt(n.amount)}! +${fmt(Math.round(n.bonus))}`, 'combo');
-      }
+      } else if (n.type === 'goal') {
+        goalSound(); buzz(20);
+        hud.toast('Goal done!', `${n.text} · +${fmt(n.amount)} coins`, 3);
+      } else if (n.type === 'relic') {
+        const r = RELICS.find((x) => x.id === n.relic), first = !meta.relics[n.relic];
+        meta.relics[n.relic] = (meta.relics[n.relic] || 0) + 1;
+        relicSound(); buzz(30);
+        if (p && settings.popups) popups.spawn(p[0], p[1], `Fossil! +${fmt(n.amount)}`, 'relic');
+        if (view.particles) view.burst(n.x, n.y, [0.95, 0.88, 0.7], 22);
+        view.pulse(n.x, n.y, 30);
+        if (first && r) hud.toast(`New relic: ${r.name}`, 'Added to the museum in your journal', 4);
+        if (first) saveMeta(meta);
+      } else if (n.type === 'critter') {
+        critterSound();
+        if (p && settings.popups) popups.spawn(p[0], p[1], `+${fmt(n.amount)}`, 'critter');
+        if (view.particles) view.burst(n.x, n.y, n.kind ? [1.0, 0.6, 0.2] : [0.5, 0.35, 0.5], 14);
+      } else if (n.type === 'gate') {
+        gateSound(); buzz([60, 40, 120]);
+        hud.toast(`${GATES[n.gate].name} broken!`, `+${fmt(n.amount)} coins. The way into the ${GATES[n.gate].layer.toLowerCase()} is open`, 5);
+        if (view.shakeOn) view.shake = Math.max(view.shake, 1.6);
+        for (let k = 0; k < 5; k++) view.pulse(view.camX + (k - 2) * hw * 0.5, n.y, 120);
+        if (view.particles) for (let k = 0; k < 6; k++) view.burst(view.camX + (k - 2.5) * hw * 0.35, n.y + 16, [0.75, 0.82, 0.95], 30);
+      } else if (n.type === 'quake') {
+        quakeSound(n.amount); buzz(n.amount >= 1 ? [40, 30, 90, 30, 160] : [30, 30, 60]);
+        if (view.shakeOn) view.shake = Math.max(view.shake, 1.8 * n.amount);
+        for (let k = 0; k < 6; k++) view.pulse(view.camX + (Math.random() - 0.5) * hw * 1.6, view.camY + (Math.random() - 0.5) * hh * 1.6, 160);
+      } else if (n.type === 'split' && splitWait <= 0) { splitSound(); splitWait = 0.08; }
     }
     game.notices.length = 0;
-    if (running && f.blastLog.length) boomSound(f.blastLog.length / 3);
+    if (running && f.blastLog.length) { boomSound(f.blastLog.length / 3); if (buzzWait <= 0) { buzz(20); buzzWait = 0.15; } }
 
     // floating coin numbers for ore, BOOM for TNT
     popWait -= frame;
@@ -399,18 +604,20 @@ async function start(hotData = {}) {
     view.pointer = lp && running ? view.toField(lp.x, lp.y) : null;
     updateLens();
     view.sync(frame);
+    if (running && view.splashCount && splashWait <= 0) { splashSound(false); splashWait = 0.12; }
     hud.update(frame);
     setMusicDepth(view.camY / H);
     if (settings.fps) { fpsN++; fpsT += frame; if (fpsT >= 0.5) { fpsEl.textContent = Math.round(fpsN / fpsT) + ' FPS'; fpsN = 0; fpsT = 0; } }
-    if (game.wonAt && !winShown) showWin();
     f.clearEvents();
   });
+
+  offerAway();
 
   // drop-line marker that follows the mouse (where balls will fall)
   const marker = document.getElementById('marker');
   setInterval(() => {
     const p = dropping || hover;
-    marker.hidden = !p || !running;
+    marker.hidden = !p || !running || game.weapon === 'quake';
     if (p) marker.style.transform = `translateX(${p.x}px)`;
   }, 33);
 }

@@ -1,8 +1,9 @@
 // The field: 10,000,000 pixels in 160 chunks of 256×256 bytes, grouped into 16×16 blocks.
 // Every pixel of a block holds the same material; health and cracks are kept per block,
 // so a block cracks bit by bit and then breaks out whole.
-import { W, H, CS, SHIFT, MASK, CX, CY, BLOCK, BSHIFT, BPC } from '../config.js';
-import { AIR, BEDROCK, TNT, CORE, blockHp } from './materials.js';
+import { W, H, CS, SHIFT, MASK, CX, CY, BLOCK, BSHIFT, BPC, BW, BH } from '../config.js';
+import { AIR, BEDROCK, TNT, CORE, GATE, FALLS, SAND, blockHp, isFluid, gateAtRow } from './materials.js';
+import { SPREAD } from './generator.js';
 
 const MAX_EVENTS = 6000;
 const BPC_SHIFT = SHIFT - BSHIFT; // log2(blocks per chunk side)
@@ -29,6 +30,74 @@ export class Field {
     this.mined = 0;       // blocks broken in total
     this.deepest = 0;     // deepest y where a block was broken
     this.coreReached = null; // where the first core block at the very bottom broke: the goal
+    this.active = new Set();   // sand, gravel and liquid blocks that may move (block index by * BW + bx)
+    this.gateHits = [];        // hits on gate armour this step: gate index, damage, …
+    this.moved = 0;            // blocks that fell or flowed this frame (for sound)
+  }
+
+  /** Wakes up loose blocks around (bx, by): something under or beside them changed. */
+  wake(bx, by) {
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const x = bx + dx, y = by + dy;
+      if (x < 0 || y < 0 || x >= BW || y >= BH) continue;
+      const id = this.block(x, y);
+      if (FALLS[id] || isFluid(id)) this.active.add(y * BW + x);
+    }
+  }
+
+  /** Swaps two whole blocks: material, health and cracks. */
+  swap(ax, ay, bx, by) {
+    const ca = this.chunkOf(ax, ay), cb = this.chunkOf(bx, by);
+    const ma = this.mat[ca.ci], mb = this.mat[cb.ci];
+    const ida = ma[ca.p], idb = mb[cb.p];
+    for (const [m, c, id] of [[ma, ca, idb], [mb, cb, ida]]) {
+      const rows = Math.min(BLOCK, H - (c.y0));
+      for (let y = 0; y < rows; y++) m.fill(id, c.p + (y << SHIFT), c.p + (y << SHIFT) + BLOCK);
+    }
+    const ha = this.hp[ca.ci], hb = this.hp[cb.ci], wa = this.wear[ca.ci], wb = this.wear[cb.ci];
+    let t = ha[ca.bi]; ha[ca.bi] = hb[cb.bi]; hb[cb.bi] = t;
+    t = wa[ca.bi]; wa[ca.bi] = wb[cb.bi]; wb[cb.bi] = t;
+    for (const c of [ca, cb]) { this.touched[c.ci] = 1; this.markDirty(c.ci); this.markWear(c.ci); }
+  }
+
+  chunkOf(bx, by) {
+    const x0 = bx << BSHIFT, y0 = by << BSHIFT, ci = (y0 >> SHIFT) * CX + (x0 >> SHIFT);
+    return { ci, y0, p: ((y0 & MASK) << SHIFT) | (x0 & MASK), bi: ((by & (BPC - 1)) << (SHIFT - BSHIFT)) | (bx & (BPC - 1)) };
+  }
+
+  /** One step of falling sand and flowing liquid, for up to `budget` blocks. */
+  settle(budget = 2500) {
+    if (!this.active.size) return;
+    const list = [...this.active].sort((a, b) => b - a); // bottom rows first, so columns fall together
+    this.active.clear();
+    let n = 0;
+    for (const k of list) {
+      if (n++ > budget) { this.active.add(k); continue; }
+      const bx = k % BW, by = (k / BW) | 0, id = this.block(bx, by);
+      if (!FALLS[id] && !isFluid(id)) continue;
+      const below = by + 1 < BH ? this.block(bx, by + 1) : BEDROCK;
+      let tx = -1, ty = by;
+      if (below === AIR || (FALLS[id] && isFluid(below))) { tx = bx; ty = by + 1; }
+      else if (id === SAND || isFluid(id)) {
+        const d = Math.random() < 0.5 ? -1 : 1;
+        for (const dx of [d, -d]) {
+          const sx = bx + dx;
+          if (sx < 1 || sx >= BW - 1) continue;
+          if (this.block(sx, by) !== AIR) continue;
+          if (this.block(sx, by + 1) === AIR) { tx = sx; ty = by + 1; break; } // slide down a slope
+          if (isFluid(id)) {                                                // liquids spread sideways
+            const c = this.chunkOf(bx, by);
+            if (this.hp[c.ci][c.bi] > 0) { this.hp[c.ci][c.bi]--; tx = sx; ty = by; break; }
+          }
+        }
+      }
+      if (tx < 0) continue;
+      if (isFluid(id) && ty > by) { const c = this.chunkOf(bx, by); this.hp[c.ci][c.bi] = SPREAD; } // falling refills the spread
+      this.swap(bx, by, tx, ty);
+      this.moved++;
+      this.active.add(ty * BW + tx);
+      this.wake(bx, by);
+    }
   }
 
   setChunk(ci, mat, hp, wear = new Uint8Array(BPC * BPC)) {
@@ -68,8 +137,15 @@ export class Field {
     if (m === null) return 0;
     const lx = x0 & MASK, ly = y0 & MASK;
     const id = m[(ly << SHIFT) | lx];
-    if (id === AIR || id === BEDROCK) return 0;
+    if (id === AIR || id === BEDROCK || isFluid(id)) return 0;
     const bi = ((by & (BPC - 1)) << BPC_SHIFT) | (bx & (BPC - 1));
+    if (id === GATE) { // gate armour: the hit goes to the gate's shared health pool
+      this.gateHits.push(gateAtRow(by), dmg);
+      const fl = this.flash[ci];
+      if (fl[bi] === 0) this.flashList.push(ci * 256 + bi);
+      fl[bi] = 255; this.markWear(ci);
+      return 0;
+    }
     const h = this.hp[ci], wr = this.wear[ci];
     const left = h[bi] - dmg;
     this.touched[ci] = 1;
@@ -83,9 +159,18 @@ export class Field {
       fl[bi] = 255;
       return 0;
     }
-    // break the whole block
-    this.markDirty(ci);
-    h[bi] = 0; wr[bi] = 0; this.flash[ci][bi] = 0;
+    return this.breakBlock(bx, by, id);
+  }
+
+  /** Removes block (bx, by) of material id: air in its pixels, an event, TNT and core checks. */
+  breakBlock(bx, by, id) {
+    const x0 = bx << BSHIFT, y0 = by << BSHIFT;
+    const ci = (y0 >> SHIFT) * CX + (x0 >> SHIFT), m = this.mat[ci];
+    const lx = x0 & MASK, ly = y0 & MASK;
+    const bi = ((by & (BPC - 1)) << BPC_SHIFT) | (bx & (BPC - 1));
+    this.touched[ci] = 1;
+    this.markDirty(ci); this.markWear(ci);
+    this.hp[ci][bi] = 0; this.wear[ci][bi] = 0; this.flash[ci][bi] = 0;
     const yEnd = Math.min(BLOCK, H - y0);
     for (let y = 0; y < yEnd; y++) m.fill(AIR, ((ly + y) << SHIFT) | lx, (((ly + y) << SHIFT) | lx) + BLOCK);
     this.mined++;
@@ -97,7 +182,22 @@ export class Field {
     }
     if (id === TNT) this.blasts.push(cx, cy, TNT_RADIUS, 0); // power 0: the game fills in TNT power
     if (id === CORE && y0 + BLOCK >= H && !this.coreReached) this.coreReached = { x: cx, y: cy }; // the center of the Earth
+    this.wake(bx, by);
     return id;
+  }
+
+  /** Breaks every armour block of gate rows `row` and `row + 1`. */
+  shatterGate(row) {
+    for (let by = row; by <= row + 1; by++) for (let bx = 0; bx < BW; bx++) if (this.block(bx, by) === GATE) this.breakBlock(bx, by, GATE);
+  }
+
+  /** Shows how worn a gate is: the same cracks on every armour block of rows `row` and `row + 1`. */
+  gateWear(row, w) {
+    for (let by = row; by <= row + 1; by++) for (let bx = 0; bx < BW; bx++) {
+      if (this.block(bx, by) !== GATE) continue;
+      const c = this.chunkOf(bx, by);
+      this.wear[c.ci][c.bi] = w; this.markWear(c.ci);
+    }
   }
 
   /** Hits the block that holds pixel (x, y). */

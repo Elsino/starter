@@ -1,7 +1,7 @@
 // HTML interface over the canvas: top bar, upgrade shop, minimap.
 import { W, H, CX, DROP_COST, BW, BH } from '../config.js';
-import { UPGRADES, GROUPS, WEAPONS, BOMB_COST, DRILL_COST } from '../core/economy.js';
-import { COLOR, LAYERS, layerAt, AIR, kmAt, EARTH_KM, CENTER_Y } from '../core/materials.js';
+import { UPGRADES, GROUPS, WEAPONS } from '../core/economy.js';
+import { COLOR, LAYERS, layerAt, AIR, kmAt, EARTH_KM, CENTER_Y, GATES } from '../core/materials.js';
 import { fmt, fmtWhole, fmtKm } from './format.js';
 
 const $ = (id) => document.getElementById(id);
@@ -33,14 +33,26 @@ const ICONS = {
   prospector: '<path d="M4 20l9-9m-1-6l7 7-3 1-5-5z"/><path d="M14 3l7 7"/>',
   treasure: '<path d="M3 10h18v10H3zM3 10l2-5h14l2 5"/><path d="M10 13h4v3h-4z"/>',
   frenzy: '<path d="M12 2l5 7-5 13-5-13z"/><path d="M7 9h10"/>',
+  split: '<circle cx="12" cy="7" r="4"/><circle cx="5" cy="18" r="2.5"/><circle cx="12" cy="19.5" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M10 11l-3 4m5-4v5m2-5 3 4"/>',
+  splitCount: '<circle cx="6" cy="16" r="2.5"/><circle cx="12" cy="18" r="2.5"/><circle cx="18" cy="16" r="2.5"/><circle cx="9" cy="10" r="2.5"/><circle cx="15" cy="10" r="2.5"/><path d="M12 2v4"/>',
+  magnet: '<path d="M6 3v9a6 6 0 0 0 12 0V3h-4v9a2 2 0 0 1-4 0V3z"/><path d="M6 7h4m4 0h4"/>',
+  magnetRange: '<path d="M8 6v6a4 4 0 0 0 8 0V6"/><path d="M3 12a9 9 0 0 0 18 0" stroke-dasharray="2 3"/>',
+  magnetPay: '<path d="M6 3v8a6 6 0 0 0 12 0V3"/><path d="M12 9v6m-2-4.5h3a1.5 1.5 0 0 1 0 3h-2"/>',
+  quake: '<path d="M2 14h4l2-6 3 12 3-14 2 8h6"/>',
+  quakePower: '<path d="M2 14h4l2-6 3 12 3-14 2 8h6"/><path d="M18 3l2 2m0-2-2 2"/>',
+  quakeCharge: '<circle cx="12" cy="13" r="8"/><path d="M8 13h2l1-3 2 6 1-3h2"/>',
+  miners: '<rect x="5" y="5" width="14" height="10" rx="3"/><circle cx="15" cy="10" r="1.6"/><path d="M9 15l3 6 3-6"/>',
+  minerPower: '<rect x="5" y="3" width="14" height="9" rx="3"/><path d="M8 12l4 9 4-9M10 16h4"/>',
+  minerSpeed: '<rect x="7" y="5" width="12" height="9" rx="3"/><path d="M2 7h3M1 10h4M2 13h3M10 14l3 6 3-6"/>',
+  spec: '<path d="M12 21v-7M12 14 6 8m6 6 6-6"/><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/>',
 };
 // weapon bar icons (also used in help)
 export const WEAPON_ICONS = {
   ball: '<circle cx="12" cy="12" r="7"/><path d="M8 9.5a4 4 0 0 1 3-2.5" opacity=".7"/>',
-  bomb: ICONS.bomb, drill: ICONS.drill, laser: ICONS.laser,
+  bomb: ICONS.bomb, drill: ICONS.drill, laser: ICONS.laser, split: ICONS.split, magnet: ICONS.magnet, quake: ICONS.quake,
 };
-const WEAPON_NAMES = { ball: 'Balls', bomb: 'Bomb', drill: 'Drill', laser: 'Laser' };
-const icon = (id) => `<svg class="up-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${ICONS[id] || ''}</svg>`;
+const SHORT = { ball: 'Balls', bomb: 'Bomb', split: 'Split', drill: 'Drill', laser: 'Laser', magnet: 'Magnet', quake: 'Quake' };
+const icon = (id, spec) => `<svg class="up-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${ICONS[spec ? 'spec' : id] || ''}</svg>`;
 
 export class Hud {
   constructor(game, view, onBuy, onWeapon) {
@@ -54,9 +66,9 @@ export class Hud {
     $('shop').innerHTML = GROUPS.map((gr) => `
       <section class="grp" id="grp-${gr.id}">
         <h3>${gr.name}</h3><p>${gr.desc}</p>
-        ${UPGRADES.filter((u) => u.group === gr.id).map((u) => `
-        <button class="up${u.max === 1 ? ' unlock' : ''}" id="up-${u.id}" type="button">
-          ${icon(u.id)}
+        ${UPGRADES.filter((u) => u.group === gr.id).map((u, i, all) => `${u.spec && !all[i - 1].spec ? '<h4 class="paths">Choose one path</h4>' : ''}
+        <button class="up${u.max === 1 && !u.spec ? ' unlock' : ''}${u.spec ? ' spec' : ''}" id="up-${u.id}" type="button">
+          ${icon(u.id, u.spec)}
           <span class="up-name">${u.name}<em id="lv-${u.id}"></em></span>
           <span class="up-desc" id="ds-${u.id}"></span>
           <span class="up-cost" id="co-${u.id}"></span>
@@ -66,9 +78,9 @@ export class Hud {
 
     // weapon bar
     $('weapons').innerHTML = WEAPONS.map((w, i) => `
-      <button class="wpn" id="wp-${w}" type="button" role="radio" aria-checked="false" title="${WEAPON_NAMES[w]} (${i + 1})">
+      <button class="wpn" id="wp-${w}" type="button" role="radio" aria-checked="false" title="${SHORT[w]} (${i + 1})">
         <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${WEAPON_ICONS[w]}</svg>
-        <span class="wn">${WEAPON_NAMES[w]}</span><span class="wc" id="wc-${w}"></span><kbd>${i + 1}</kbd>
+        <span class="wn">${SHORT[w]}</span><span class="wc" id="wc-${w}"></span><kbd>${i + 1}</kbd>
       </button>`).join('');
     for (const w of WEAPONS) $('wp-' + w).addEventListener('click', () => onWeapon(w));
 
@@ -104,6 +116,38 @@ export class Hud {
     this.mm.addEventListener('pointermove', (e) => dragging && jump(e));
     this.mm.addEventListener('pointerup', () => { dragging = false; });
     this.slow = 0;
+    this.onLayer = null; // called with the layer when you first break into a new real layer
+    this.gateEl = $('gateBar'); this.gateName = $('gateName'); this.gateHp = $('gateHp'); this.gateTxt = $('gateTxt');
+    this.goalsEl = $('goals'); this.goalsKey = '';
+    this.dailyChip = $('dailyChip'); this.dailyLeft = $('dailyLeft');
+  }
+
+  /** The three goals in the side panel, with progress bars. */
+  drawGoals() {
+    const g = this.game, key = g.goals.map((x) => x.text).join('|');
+    if (key !== this.goalsKey) {
+      this.goalsKey = key;
+      this.goalsEl.innerHTML = g.goals.map((x, i) => `<div class="goal"><span></span><b id="gp-${i}"></b><div class="meter"><i id="gm-${i}"></i></div></div>`).join('');
+      g.goals.forEach((x, i) => { this.goalsEl.children[i].firstChild.textContent = x.text; });
+    }
+    g.goals.forEach((x, i) => {
+      const p = g.goalProgress(x);
+      $('gp-' + i).textContent = `${fmtWhole(p)} / ${fmtWhole(x.target)}`;
+      $('gm-' + i).style.width = (100 * p / x.target).toFixed(1) + '%';
+    });
+  }
+
+  /** A health bar for a boss gate on screen. */
+  drawGate() {
+    const v = this.view, g = this.game, hh = v.h / 2 / v.zoom;
+    let gi = -1;
+    GATES.forEach((x, i) => { const y = x.row * 16; if (g.gates[i].hp > 0 && y > v.camY - hh - 40 && y < v.camY + hh + 40) gi = i; });
+    this.gateEl.hidden = gi < 0;
+    if (gi < 0) return;
+    const gt = g.gates[gi], k = gt.hp / gt.max;
+    this.gateName.textContent = GATES[gi].name;
+    this.gateHp.style.width = (100 * k).toFixed(2) + '%';
+    this.gateTxt.textContent = `${fmt(gt.hp)} / ${fmt(gt.max)} · hit it with anything`;
   }
 
   /** Redraws a band of minimap rows each frame (the whole map every ~0.4 s). */
@@ -233,20 +277,32 @@ export class Hud {
     this.el.layer.textContent = layer.name;
     if (layer.name !== this.layerSeen) { // milestone: broke into a new real layer
       this.layerSeen = layer.name;
-      this.toast(`Into the ${layer.name.toLowerCase()}`, `${fmtWhole(layer.km)} km below sea level`);
+      if (!this.onLayer?.(layer)) this.toast(`Into the ${layer.name.toLowerCase()}`, `${fmtWhole(layer.km)} km below sea level`);
+    }
+    this.drawGoals();
+    this.drawGate();
+    if (g.limit) {
+      this.dailyChip.hidden = false;
+      const left = Math.max(0, g.limit - g.time);
+      this.dailyLeft.textContent = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
+      this.dailyChip.classList.toggle('low', left < 60);
     }
     this.el.balls.textContent = `${g.balls.n} / ${eco.capacity}`;
-    // weapons
+    // weapons: the ones you own, plus the next one to unlock
+    let teaser = false;
     for (const w of WEAPONS) {
       const b = $('wp-' + w), has = eco.has(w), sel = g.weapon === w;
       b.classList.toggle('sel', sel); b.setAttribute('aria-checked', sel);
       b.classList.toggle('locked', !has);
+      b.hidden = !has && teaser;
+      if (!has) teaser = true;
       let txt, ready = true;
       if (!has) txt = 'Locked';
       else if (w === 'laser') { ready = g.laserCharge >= 1; txt = g.lasers.length ? 'Firing' : ready ? 'Ready' : Math.round(g.laserCharge * 100) + '%'; }
-      else { const c = w === 'ball' ? DROP_COST : w === 'bomb' ? BOMB_COST : DRILL_COST; ready = eco.coins >= c; txt = `${c} coins`; }
+      else if (w === 'quake') { ready = g.quakeCharge >= 1; txt = ready ? 'Ready' : Math.round(g.quakeCharge * 100) + '%'; }
+      else { const c = eco.costOf(w); ready = eco.coins >= c; txt = `${c} coins`; }
       b.classList.toggle('wait', has && !ready);
-      b.style.setProperty('--charge', w === 'laser' && has ? g.laserCharge : 1);
+      b.style.setProperty('--charge', has ? (w === 'laser' ? g.laserCharge : w === 'quake' ? g.quakeCharge : 1) : 1);
       $('wc-' + w).textContent = txt;
     }
     // frenzy and combo
@@ -262,11 +318,11 @@ export class Hud {
     this.el.hint.hidden = !hint;
     let any = false;
     for (const u of UPGRADES) {
-      const lv = eco.level[u.id], maxed = lv >= u.max, locked = eco.locked(u);
+      const lv = eco.level[u.id], maxed = lv >= u.max, why = eco.lockReason(u), locked = !!why;
       if (!maxed && eco.canBuy(u)) any = true;
       $('lv-' + u.id).textContent = u.max === 1 ? '' : ` ${lv}`;
-      $('ds-' + u.id).textContent = locked ? 'Unlock first' : u.desc(lv);
-      $('co-' + u.id).textContent = maxed ? (u.max === 1 ? 'Owned' : 'MAX') : fmt(eco.cost(u));
+      $('ds-' + u.id).textContent = maxed ? u.desc(lv) : why || u.desc(lv);
+      $('co-' + u.id).textContent = maxed ? (u.max === 1 ? (u.spec ? 'Chosen' : 'Owned') : 'MAX') : locked && u.excl && eco.level[u.excl] ? '—' : fmt(eco.cost(u));
       const b = $('up-' + u.id);
       b.disabled = maxed || !eco.canBuy(u);
       b.classList.toggle('locked', locked);

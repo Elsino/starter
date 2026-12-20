@@ -1,14 +1,22 @@
 // Coins, weapons and upgrades. All tuning numbers live in UPGRADES and recompute().
 import { VALUE, isOre, depthValue } from './materials.js';
+import { DROP_COST } from '../config.js';
 
 // group: which weapon (or "extras") an upgrade belongs to; needs: an upgrade that must be bought first
 export const GROUPS = [
-  { id: 'ball',  name: 'Balls',  desc: 'Bouncy diggers. Cheap, and the more the better.' },
-  { id: 'bomb',  name: 'Bombs',  desc: 'Explode on the first thing they touch.' },
-  { id: 'drill', name: 'Drills', desc: 'Fall straight down and grind through block after block.' },
-  { id: 'laser', name: 'Laser',  desc: 'A beam from the sky that burns down one column. Recharges by itself.' },
-  { id: 'extra', name: 'Extras', desc: 'Better rewards and finds.' },
+  { id: 'ball',   name: 'Balls',      desc: 'Bouncy diggers. Cheap, and the more the better.' },
+  { id: 'bomb',   name: 'Bombs',      desc: 'Explode on the first thing they touch.' },
+  { id: 'split',  name: 'Splitters',  desc: 'Burst into a spray of balls when they hit rock they cannot break.' },
+  { id: 'drill',  name: 'Drills',     desc: 'Fall straight down and grind through block after block.' },
+  { id: 'laser',  name: 'Laser',      desc: 'A beam from the sky that burns down one column. Recharges by itself.' },
+  { id: 'magnet', name: 'Magnets',    desc: 'Pulled toward the nearest ore. Ore they break pays extra.' },
+  { id: 'quake',  name: 'Earthquake', desc: 'Shakes the whole screen and cracks every block you can see. Recharges.' },
+  { id: 'bots',   name: 'Auto-miners', desc: 'Little robots that dig on their own, even while you are away.' },
+  { id: 'extra',  name: 'Extras',     desc: 'Better rewards and finds.' },
 ];
+
+// a specialization: one of two paths for a weapon; buying one closes the other
+const sp = (id, group, name, text, base, needs, req, excl) => ({ id, group, name, desc: (l) => (l ? `Chosen: ${text}` : text), base, growth: 1, max: 1, needs, req, excl, spec: true });
 
 export const UPGRADES = [
   { id: 'capacity', group: 'ball', name: 'Ball capacity', desc: (l) => `${10 + 2 * l} balls in flight`,             base: 60,   growth: 1.6,  max: 80 },
@@ -19,38 +27,74 @@ export const UPGRADES = [
   { id: 'bounce',   group: 'ball', name: 'Bounce',        desc: (l) => `${45 + 5 * l}% rebound`,                     base: 200,  growth: 1.9,  max: 10 },
   { id: 'crit',     group: 'ball', name: 'Critical hits', desc: (l) => l ? `${3 * l}% chance of a ×3 hit` : 'No critical hits', base: 400, growth: 1.75, max: 15 },
   { id: 'auto',     group: 'ball', name: 'Auto-dropper',  desc: (l) => l ? `${(0.5 * l).toFixed(1)} drops/s` : 'Off', base: 800,  growth: 1.8,  max: 20 },
+  sp('specHeavy',  'ball', 'Path: heavy balls', '+50% ball damage, a little less bounce', 2500, null, ['damage', 5], 'specBouncy'),
+  sp('specBouncy', 'ball', 'Path: super bouncy', '+40% ball energy and +15% bounce', 2500, null, ['damage', 5], 'specHeavy'),
 
-  { id: 'bomb',       group: 'bomb', name: 'Unlock bombs', desc: (l) => l ? 'Unlocked: 12 coins a bomb' : 'Explode on contact', base: 350, growth: 1, max: 1 },
+  { id: 'bomb',       group: 'bomb', name: 'Unlock bombs', desc: (l) => l ? 'Unlocked' : 'Explode on contact', base: 350, growth: 1, max: 1 },
   { id: 'bombRadius', group: 'bomb', name: 'Blast radius', desc: (l) => `${44 + 8 * l} px blast`,             base: 500,  growth: 1.8,  max: 10, needs: 'bomb' },
   { id: 'bombPower',  group: 'bomb', name: 'Blast power',  desc: (l) => `${(3 + 1.5 * l).toFixed(1)}× damage`, base: 700,  growth: 1.85, max: 15, needs: 'bomb' },
   { id: 'cluster',    group: 'bomb', name: 'Cluster bombs', desc: (l) => l ? `Splits into ${l} bomblet${l > 1 ? 's' : ''}` : 'No bomblets', base: 2500, growth: 2.3, max: 6, needs: 'bomb' },
+  sp('specBig',    'bomb', 'Path: big bang', 'Blasts 40% wider', 6000, 'bomb', ['bombRadius', 3], 'specCarpet'),
+  sp('specCarpet', 'bomb', 'Path: carpet bombing', '2 extra bomblets from every bomb', 6000, 'bomb', ['bombRadius', 3], 'specBig'),
 
-  { id: 'drill',       group: 'drill', name: 'Unlock drills', desc: (l) => l ? 'Unlocked: 20 coins a drill' : 'Grind straight down', base: 1500, growth: 1, max: 1 },
+  { id: 'split',      group: 'split', name: 'Unlock splitters', desc: (l) => l ? 'Unlocked' : 'Burst into balls on hard rock', base: 3000, growth: 1, max: 1 },
+  { id: 'splitCount', group: 'split', name: 'Burst size',  desc: (l) => `${3 + l} balls per burst`, base: 3500, growth: 1.9, max: 6, needs: 'split' },
+  sp('specShrapnel', 'split', 'Path: shrapnel', '2 more balls per burst', 9000, 'split', ['splitCount', 2], 'specChain'),
+  sp('specChain',    'split', 'Path: chain split', 'The balls of a burst split once more', 9000, 'split', ['splitCount', 2], 'specShrapnel'),
+
+  { id: 'drill',       group: 'drill', name: 'Unlock drills', desc: (l) => l ? 'Unlocked' : 'Grind straight down', base: 1500, growth: 1, max: 1 },
   { id: 'drillPower',  group: 'drill', name: 'Drill bit',     desc: (l) => `${2 + l}× damage per turn`,        base: 1800, growth: 1.8,  max: 15, needs: 'drill' },
   { id: 'drillLength', group: 'drill', name: 'Drill fuel',    desc: (l) => `${25 + 20 * l} turns`,             base: 1600, growth: 1.75, max: 15, needs: 'drill' },
   { id: 'drillSpeed',  group: 'drill', name: 'Drill motor',   desc: (l) => `${12 + 4 * l} turns per second`,   base: 3000, growth: 2.0,  max: 8,  needs: 'drill' },
+  sp('specTwin', 'drill', 'Path: twin drills', 'Every drill comes with a second one beside it', 12000, 'drill', ['drillPower', 3], 'specDeep'),
+  sp('specDeep', 'drill', 'Path: deep-core bit', 'Twice the fuel', 12000, 'drill', ['drillPower', 3], 'specTwin'),
 
   { id: 'laser',       group: 'laser', name: 'Unlock laser',  desc: (l) => l ? 'Unlocked' : 'Burn down from the sky', base: 6000, growth: 1, max: 1 },
   { id: 'laserPower',  group: 'laser', name: 'Laser power',   desc: (l) => `${(1 + 0.6 * l).toFixed(1)}× damage`, base: 6000, growth: 1.75, max: 20, needs: 'laser' },
   { id: 'laserTime',   group: 'laser', name: 'Beam time',     desc: (l) => `${(2 + 0.6 * l).toFixed(1)} s beam`,  base: 5000, growth: 1.7,  max: 15, needs: 'laser' },
   { id: 'laserCharge', group: 'laser', name: 'Fast recharge', desc: (l) => `Ready every ${(20 * 0.88 ** l).toFixed(1)} s`, base: 8000, growth: 1.8, max: 12, needs: 'laser' },
   { id: 'laserWidth',  group: 'laser', name: 'Wide beam',     desc: (l) => `${1 + l} block${l ? 's' : ''} wide`, base: 15000, growth: 2.6, max: 2, needs: 'laser' },
+  sp('specOver', 'laser', 'Path: overcharge', '60% more laser damage', 25000, 'laser', ['laserPower', 3], 'specLong'),
+  sp('specLong', 'laser', 'Path: long burn', 'Beams last 60% longer', 25000, 'laser', ['laserPower', 3], 'specOver'),
+
+  { id: 'magnet',      group: 'magnet', name: 'Unlock magnets', desc: (l) => l ? 'Unlocked' : 'Pulled toward ore', base: 20000, growth: 1, max: 1 },
+  { id: 'magnetRange', group: 'magnet', name: 'Magnet range',   desc: (l) => `Pulls from ${100 + 25 * l} px away`, base: 18000, growth: 1.8, max: 8, needs: 'magnet' },
+  { id: 'magnetPay',   group: 'magnet', name: 'Ore bonus',      desc: (l) => `Ore it breaks pays ×${(2 + 0.5 * l).toFixed(1)}`, base: 25000, growth: 1.9, max: 10, needs: 'magnet' },
+  sp('specField', 'magnet', 'Path: strong field', 'Pulls from 60% further away', 60000, 'magnet', ['magnetRange', 2], 'specGold'),
+  sp('specGold',  'magnet', 'Path: golden touch', 'Ore bonus ×1.5 on top', 60000, 'magnet', ['magnetRange', 2], 'specField'),
+
+  { id: 'quake',       group: 'quake', name: 'Unlock earthquake', desc: (l) => l ? 'Unlocked' : 'Crack every block on screen', base: 60000, growth: 1, max: 1 },
+  { id: 'quakePower',  group: 'quake', name: 'Quake power',  desc: (l) => `${2 + l}× damage to every block on screen`, base: 50000, growth: 1.85, max: 15, needs: 'quake' },
+  { id: 'quakeCharge', group: 'quake', name: 'Quake recharge', desc: (l) => `Ready every ${Math.round(60 * 0.88 ** l)} s`, base: 60000, growth: 1.9, max: 10, needs: 'quake' },
+  sp('specAfter',   'quake', 'Path: aftershock', 'A second quake follows at half power', 150000, 'quake', ['quakePower', 2], 'specSeismic'),
+  sp('specSeismic', 'quake', 'Path: seismic charge', 'Recharges 40% faster', 150000, 'quake', ['quakePower', 2], 'specAfter'),
+
+  { id: 'miners',     group: 'bots', name: 'Auto-miners',  desc: (l) => l ? `${l} robot${l > 1 ? 's' : ''} digging` : 'No robots yet', base: 4000, growth: 2.0, max: 12 },
+  { id: 'minerPower', group: 'bots', name: 'Robot drills', desc: (l) => `${2 + l}× damage per strike`, base: 3000, growth: 1.8, max: 20, needs: 'miners' },
+  { id: 'minerSpeed', group: 'bots', name: 'Robot motors', desc: (l) => `${(1.5 + 0.5 * l).toFixed(1)} strikes per second`, base: 4000, growth: 1.9, max: 12, needs: 'miners' },
 
   { id: 'oreluck',    group: 'extra', name: 'Ore luck',     desc: (l) => `Ore worth ×${(1 + 0.15 * l).toFixed(2)}`,     base: 900,  growth: 1.7,  max: 30 },
   { id: 'prospector', group: 'extra', name: 'Prospector',   desc: (l) => `All blocks worth ×${(1 + 0.1 * l).toFixed(1)}`, base: 1200, growth: 1.75, max: 30 },
   { id: 'treasure',   group: 'extra', name: 'Treasure hunter', desc: (l) => `Chests pay ×${(1 + 0.5 * l).toFixed(1)}`, base: 1000, growth: 1.9,  max: 15 },
   { id: 'frenzy',     group: 'extra', name: 'Crystal frenzy', desc: (l) => `${8 + 2 * l} s of double damage`,       base: 1500, growth: 1.9,  max: 15 },
 ];
+const BY_ID = Object.fromEntries(UPGRADES.map((u) => [u.id, u]));
 
-export const WEAPONS = ['ball', 'bomb', 'drill', 'laser'];
-export const BOMB_COST = 12, DRILL_COST = 20;
+export const WEAPONS = ['ball', 'bomb', 'split', 'drill', 'laser', 'magnet', 'quake'];
+export const WEAPON_NAMES = { ball: 'Balls', bomb: 'Bombs', split: 'Splitters', drill: 'Drills', laser: 'The laser', magnet: 'Magnets', quake: 'The earthquake' };
+export const BOMB_COST = 12, DRILL_COST = 20, SPLIT_COST = 6, MAGNET_COST = 15;
+const COSTS = { ball: DROP_COST, bomb: BOMB_COST, split: SPLIT_COST, drill: DRILL_COST, magnet: MAGNET_COST };
+
+/** Modifiers from outside the run: perks bought with core shards, achievements, the world and the daily rule. */
+export const defaultMods = () => ({ dmg: 1, value: 1, crit: 0, recharge: 1, energy: 1, oreMul: 1, plainMul: 1, bombCost: BOMB_COST });
 
 export class Economy {
-  constructor() {
+  constructor(mods = defaultMods()) {
     this.coins = 30;
     this.earned = 0;
     this.spent = 0;
     this.balls = 0;
+    this.mods = mods;
     this.level = Object.fromEntries(UPGRADES.map((u) => [u.id, 0]));
     this.value = new Float32Array(256); // coins per broken block near the surface, by material
     this.mul = 1;                       // damage multiplier right now (2 during a crystal frenzy)
@@ -58,12 +102,21 @@ export class Economy {
   }
 
   cost(u) { return Math.round(u.base * u.growth ** this.level[u.id]); }
-  locked(u) { return !!u.needs && this.level[u.needs] < 1; }
+  /** Why an upgrade can't be bought yet ('' if only coins are missing, or nothing). */
+  lockReason(u) {
+    if (u.needs && this.level[u.needs] < 1) return `Unlock ${BY_ID[u.needs].name.replace('Unlock ', '')} first`;
+    if (u.excl && this.level[u.excl] > 0) return 'You chose the other path';
+    if (u.req && this.level[u.req[0]] < u.req[1]) return `Needs ${BY_ID[u.req[0]].name} level ${u.req[1]}`;
+    return '';
+  }
+  locked(u) { return !!this.lockReason(u); }
   canBuy(u) { return !this.locked(u) && this.level[u.id] < u.max && this.coins >= this.cost(u); }
   has(weapon) { return weapon === 'ball' || this.level[weapon] > 0; }
+  /** Coins per use of a weapon (the laser and the quake are free and recharge). */
+  costOf(w) { return w === 'bomb' ? this.mods.bombCost : COSTS[w] || 0; }
 
   buy(id) {
-    const u = UPGRADES.find((x) => x.id === id);
+    const u = BY_ID[id];
     if (!u || !this.canBuy(u)) return false;
     const c = this.cost(u);
     this.coins -= c; this.spent += c;
@@ -73,33 +126,49 @@ export class Economy {
   }
 
   recompute() {
-    const L = this.level;
+    const L = this.level, M = this.mods;
     this.capacity = 10 + 2 * L.capacity;
-    this.damage = 1 + L.damage;
-    this.energy = 24 * 1.2 ** L.energy;
+    this.damage = (1 + L.damage) * M.dmg;
+    this.ballDmgMul = L.specHeavy ? 1.5 : 1;
+    this.energy = 24 * 1.2 ** L.energy * M.energy * (L.specBouncy ? 1.4 : 1);
     this.drops = 1 + L.multi;
     this.radius = 3.5 + 0.5 * L.size;
-    this.restitution = 0.45 + 0.05 * L.bounce;
-    this.crit = 0.03 * L.crit;
+    this.restitution = 0.45 + 0.05 * L.bounce + (L.specBouncy ? 0.15 : 0) - (L.specHeavy ? 0.08 : 0);
+    this.crit = 0.03 * L.crit + M.crit;
     this.autoRate = 0.5 * L.auto;
     // bombs
-    this.bombRadius = 44 + 8 * L.bombRadius;
+    this.bombRadius = (44 + 8 * L.bombRadius) * (L.specBig ? 1.4 : 1);
     this.bombPower = 3 + 1.5 * L.bombPower;   // × damage
-    this.cluster = L.cluster;
+    this.cluster = L.cluster + (L.specCarpet ? 2 : 0);
+    // splitters
+    this.splitCount = 3 + L.splitCount + (L.specShrapnel ? 2 : 0);
+    this.splitChain = L.specChain ? 1 : 0;
     // drills
     this.drillPower = 2 + L.drillPower;       // × damage
-    this.drillFuel = 25 + 20 * L.drillLength;
+    this.drillFuel = (25 + 20 * L.drillLength) * (L.specDeep ? 2 : 1);
     this.drillRate = 12 + 4 * L.drillSpeed;
+    this.twinDrill = !!L.specTwin;
     // laser
-    this.laserPower = 1 + 0.6 * L.laserPower; // × damage, 12 burns per second
-    this.laserTime = 2 + 0.6 * L.laserTime;
-    this.laserRecharge = 20 * 0.88 ** L.laserCharge;
+    this.laserPower = (1 + 0.6 * L.laserPower) * (L.specOver ? 1.6 : 1); // × damage, 12 burns per second
+    this.laserTime = (2 + 0.6 * L.laserTime) * (L.specLong ? 1.6 : 1);
+    this.laserRecharge = 20 * 0.88 ** L.laserCharge * M.recharge;
     this.laserWidth = 1 + L.laserWidth;
+    // magnets
+    this.magnetRange = (100 + 25 * L.magnetRange) * (L.specField ? 1.6 : 1);
+    this.magnetPay = (2 + 0.5 * L.magnetPay) * (L.specGold ? 1.5 : 1);
+    // earthquake
+    this.quakePower = 2 + L.quakePower;
+    this.quakeRecharge = 60 * 0.88 ** L.quakeCharge * M.recharge * (L.specSeismic ? 0.6 : 1);
+    this.aftershock = !!L.specAfter;
+    // robots
+    this.miners = L.miners;
+    this.minerPower = 2 + L.minerPower;
+    this.minerRate = 1.5 + 0.5 * L.minerSpeed;
     // extras
     this.frenzyTime = 8 + 2 * L.frenzy;
-    this.chestMul = 1 + 0.5 * L.treasure;
-    const ore = 1 + 0.15 * L.oreluck, all = 1 + 0.1 * L.prospector;
-    for (let i = 0; i < 256; i++) this.value[i] = VALUE[i] * all * (isOre(i) ? ore : 1);
+    this.chestMul = (1 + 0.5 * L.treasure) * M.value;
+    const ore = (1 + 0.15 * L.oreluck) * M.oreMul, all = (1 + 0.1 * L.prospector) * M.value;
+    for (let i = 0; i < 256; i++) this.value[i] = VALUE[i] * all * (isOre(i) ? ore : M.plainMul);
   }
 
   /** Coins for breaking a block of material id at depth y. */

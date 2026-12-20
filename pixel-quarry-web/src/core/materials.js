@@ -1,7 +1,11 @@
 // Material table. One byte per pixel stores the id; 0 is air. Every pixel of a block has the same id.
 export const AIR = 0, GRASS = 1, TOPSOIL = 2, CLAY = 3, STONE = 4, DEEP = 5, MAGMA = 6;
+export const SAND = 7, GRAVEL = 8;            // fall when nothing holds them up
 export const COPPER = 10, SILVER = 11, GOLD = 12, DIAMOND = 13;
+export const WATER = 15, LAVA = 16;           // liquids: they flow, balls pass through them
 export const TNT = 21, CHEST = 22, CRYSTAL = 23;
+export const FOSSIL = 24;                     // holds a relic for the museum
+export const GATE = 25;                       // armoured slab between layers: one shared health pool
 export const CORE = 30;
 export const BEDROCK = 254;
 
@@ -16,6 +20,12 @@ const defs = [
   [STONE,   'Upper mantle rock',  8,   2.5,  2,  0x86878b],
   [DEEP,    'Lower mantle rock',  24,  6,    3,  0x343c3c],
   [MAGMA,   'Molten iron',        50,  15,   4,  0x8c3a1c],
+  [SAND,    'Sand',               1,   0.3,  1,  0xd8b878],
+  [GRAVEL,  'Gravel',             2,   0.6,  1,  0x8a8378],
+  [WATER,   'Water',              1,   0,    0,  0x2f7fd0],
+  [LAVA,    'Lava',               1,   0,    0,  0xff5a10],
+  [FOSSIL,  'Fossil',             8,   3,    1,  0xd8cfb8],
+  [GATE,    'Gate armour',        1,   0,    3,  0x4a5060],
   [COPPER,  'Copper ore',         4,   8,    1,  0xd9813f],
   [SILVER,  'Silver ore',         12,  25,   2,  0xd4dbe6],
   [GOLD,    'Gold ore',           30,  70,   3,  0xf5c533],
@@ -36,13 +46,19 @@ for (const [id, name, hp, value, hard, color] of defs) {
   HP[id] = hp; VALUE[id] = value; HARDNESS[id] = hard; COLOR[id] = color; NAME[id] = name;
 }
 export const isOre = (id) => id >= COPPER && id <= DIAMOND;
+export const isFluid = (id) => id === WATER || id === LAVA;
+export const FALLS = new Uint8Array(256); FALLS[SAND] = 1; FALLS[GRAVEL] = 1;
+/** 1 for anything a ball bounces off or a block can rest on. */
+export const SOLID = new Uint8Array(256).fill(1); SOLID[AIR] = 0; SOLID[WATER] = 0; SOLID[LAVA] = 0;
 
 /** Health of a block of material `id` at depth y: 1 hit at the top, tougher deeper down. */
 export function blockHp(id, y) {
   if (id === BEDROCK) return 65535;
   const d = Math.max(0, y) / 5000;
-  return Math.max(1, Math.min(65000, Math.round(HP[id] * (1 + 60 * d ** 1.6))));
+  return Math.max(1, Math.min(65000, Math.round(HP[id] * (1 + 60 * d ** 1.6) * WORLD.hpMul)));
 }
+/** Settings of the current world: later worlds (after a rebirth) and some daily challenges have tougher rock. */
+export const WORLD = { hpMul: 1 };
 /** Reward multiplier for depth: deeper blocks pay more. */
 export const depthValue = (y) => 1 + 10 * (Math.max(0, y) / 5000) ** 1.5;
 
@@ -75,6 +91,14 @@ export const LAYERS = [
   { name: 'Inner core', from: 4880, km: 5150, color: COLOR[CORE] },
 ];
 export const CENTER_Y = 5000;
+// Boss gates: two rows of armour blocks across the whole field where a real layer begins.
+// Every hit on any of its blocks drains one shared health pool; at zero the whole gate shatters.
+export const GATES = [
+  { row: 112, name: 'Mantle Gate', layer: 'Upper mantle' },
+  { row: 200, name: 'Deep Gate', layer: 'Lower mantle' },
+  { row: 287, name: 'Core Gate', layer: 'Outer core' },
+];
+export const gateAtRow = (by) => GATES.findIndex((g) => by === g.row || by === g.row + 1);
 export function layerAt(depth) {
   let l = LAYERS[0];
   for (const x of LAYERS) if (depth >= x.from) l = x;

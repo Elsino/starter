@@ -483,7 +483,74 @@ export function makeBackground(gen, seed, skyAbove) {
   sgl.addColorStop(0, 'rgba(255,252,230,1)'); sgl.addColorStop(0.16, 'rgba(255,244,200,1)');
   sgl.addColorStop(0.2, 'rgba(255,226,150,0.55)'); sgl.addColorStop(0.5, 'rgba(255,210,140,0.18)'); sgl.addColorStop(1, 'rgba(255,200,140,0)');
   sun.fillStyle = sgl; sun.fillRect(0, 0, 256, 256);
-  group.add(plane(420, 420, texture(suncv), W * 0.8, -150, 0.2));
+  const sunMesh = plane(420, 420, texture(suncv), W * 0.8, -150, 0.2);
+  group.add(sunMesh);
+
+  // ---------- day, night and rain: a sky overlay with stars and a moon, and falling rain ----------
+  const night = { value: new THREE.Vector2(0, 0) };   // darkness, rain (shared with the terrain shader)
+  const skyState = { value: new THREE.Vector4(0, 0, 0, 0) }; // darkness, dusk, rain, moon x
+  const nightMesh = new THREE.Mesh(new THREE.PlaneGeometry(W + 6000, skyAbove + 420), new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3, transparent: true, depthTest: false, depthWrite: false,
+    uniforms: { sky: skyState, time },
+    vertexShader: `out vec2 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = vec2(w.x, -w.y); gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: `precision highp float; in vec2 vW; uniform vec4 sky; uniform float time; out vec4 o;
+      float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      void main() {
+        float y = vW.y, dark = sky.x, dusk = sky.y, rain = sky.z;
+        float below = smoothstep(150.0, 330.0, y);                      // fades out under the ground line
+        vec3 c = mix(vec3(0.02, 0.04, 0.12), vec3(0.05, 0.08, 0.2), smoothstep(-${skyAbove}.0, 200.0, y));
+        float a = dark * 0.82 * (1.0 - below * 0.75);
+        // dawn and dusk: a warm band low in the sky
+        vec3 warm = vec3(1.0, 0.45, 0.25);
+        float wa = dusk * 0.45 * smoothstep(-260.0, 120.0, y) * (1.0 - below);
+        c = mix(c, warm, wa / max(0.001, a + wa)); a = a + wa * (1.0 - a);
+        // stars, twinkling
+        vec2 cell = floor(vW / 7.0);
+        float st = step(0.985, h(cell)) * (0.6 + 0.4 * sin(time * (2.0 + 4.0 * h(cell + 3.0)) + h(cell) * 40.0));
+        st *= 1.0 - smoothstep(0.6, 1.6, length(fract(vW / 7.0) - 0.5) * 3.0);
+        st *= dark * (1.0 - rain) * (1.0 - smoothstep(60.0, 150.0, y));
+        c += st; a = max(a, st);
+        // the moon, opposite the sun
+        vec2 mq = vW - vec2(sky.w, -230.0);
+        float md = length(mq), moon = (1.0 - smoothstep(26.0, 28.0, md)) * dark * (1.0 - rain * 0.8);
+        float shade = 1.0 - smoothstep(20.0, 30.0, length(mq - vec2(11.0, -6.0)));
+        vec3 mc = vec3(0.95, 0.93, 0.82) * (0.85 + 0.15 * h(floor(mq / 4.0)));
+        c = mix(c, mix(mc, c, shade * 0.85), moon); a = max(a, moon);
+        float glow = exp(-md / 70.0) * 0.25 * dark * (1.0 - rain); c += vec3(0.6, 0.65, 0.8) * glow; a = max(a, glow);
+        // rain clouds grey the whole sky
+        c = mix(c, vec3(0.32, 0.35, 0.4), rain * 0.5 * (1.0 - dark * 0.6)); a = max(a, rain * 0.45 * (1.0 - below));
+        o = vec4(c, a);
+      }`,
+  }));
+  nightMesh.position.set(W / 2, -((420 - skyAbove) / 2 - 90), 0);
+  nightMesh.renderOrder = 0.15;
+  group.add(nightMesh);
+  const rainMesh = new THREE.Mesh(new THREE.PlaneGeometry(W + 6000, skyAbove + 420), new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3, transparent: true, depthTest: false, depthWrite: false,
+    uniforms: { sky: skyState, time },
+    vertexShader: `out vec2 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = vec2(w.x, -w.y); gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: `precision highp float; in vec2 vW; uniform vec4 sky; uniform float time; out vec4 o;
+      float h(float p) { return fract(sin(p * 127.1) * 43758.5453); }
+      void main() {
+        float rain = sky.z;
+        if (rain < 0.01) discard;
+        float a = 0.0;
+        for (int i = 0; i < 3; i++) {                                    // three layers of slanted streaks
+          float fi = float(i), sp = 5.0 + fi * 3.0;
+          vec2 q = vec2(vW.x + vW.y * 0.18, vW.y - time * (520.0 + fi * 160.0));
+          float col = floor(q.x / sp), off = h(col + fi * 31.0);
+          float y = fract(q.y / (90.0 + 40.0 * off) + off);
+          float streak = step(0.55 + 0.4 * (1.0 - rain), h(col * 1.7 + fi)) * smoothstep(0.0, 0.08, y) * smoothstep(0.3, 0.12, y);
+          streak *= 1.0 - smoothstep(0.3, 0.6, abs(fract(q.x / sp) - 0.5) * 2.0 * sp / 2.0);
+          a = max(a, streak * (0.55 - fi * 0.12));
+        }
+        a *= rain * (1.0 - smoothstep(200.0, 300.0, vW.y));
+        o = vec4(0.75, 0.82, 0.92, a);
+      }`,
+  }));
+  rainMesh.position.copy(nightMesh.position);
+  rainMesh.renderOrder = 0.35;
+  group.add(rainMesh);
 
   // ---------- clouds (they drift, and move a little slower than the camera) ----------
   const [ccv, cg] = canvas(256, 110);
@@ -503,10 +570,23 @@ export function makeBackground(gen, seed, skyAbove) {
 
   const span = W + 3000;
   return {
-    group, lights, pulses,
+    group, lights, pulses, night, weather: true,
     update(t, camX, camY = 400, zoom = 1) {
       time.value = t;
       cam.value.set(camX, camY, zoom);
+      // a full day lasts 8 minutes; now and then it rains for a while
+      const a = ((t / 480 + 0.12) % 1) * Math.PI * 2, sun = Math.sin(a);
+      const on = this.weather ? 1 : 0;
+      const dark = on * Math.min(1, Math.max(0, (0.15 - sun) / 0.4));
+      const dusk = on * Math.exp(-(((sun - 0.02) / 0.16) ** 2));
+      const r = (0.5 + 0.5 * Math.sin(t / 53 + 2)) * (0.5 + 0.5 * Math.sin(t / 97 + 4));
+      const rain = on * Math.min(1, Math.max(0, (r - 0.45) / 0.2));
+      skyState.value.set(dark, dusk, rain, W / 2 - Math.cos(a) * W * 0.6);
+      night.value.set(dark, rain);
+      sunMesh.position.set(on ? W / 2 + Math.cos(a) * W * 0.6 : W * 0.8, on ? -(-150 + Math.max(0, 0.6 - sun) * 520) : 150, 0);
+      sunMesh.material.opacity = 1 - rain * 0.7;
+      const cl = 1 - dark * 0.65, grey = 1 - rain * 0.35;
+      for (const m of clouds) m.material.color.setRGB(cl * grey, cl * grey, cl * (0.9 + 0.1 * grey) + dark * 0.08);
       for (const m of clouds) {
         const u = m.userData;
         let x = u.x0 + t * u.speed + camX * u.par;

@@ -3,9 +3,11 @@ import { W, H, CS, CX, BLOCK, BSHIFT, BPC } from '../config.js';
 import { makeNoise2D } from './noise.js';
 import {
   AIR, GRASS, TOPSOIL, CLAY, STONE, DEEP, MAGMA, COPPER, SILVER, GOLD, DIAMOND, TNT, CHEST, CRYSTAL, CORE, BEDROCK, blockHp,
+  SAND, GRAVEL, WATER, LAVA, FOSSIL, GATE, GATES,
 } from './materials.js';
 
 const LAYER_MATS = [TOPSOIL, CLAY, STONE, DEEP, MAGMA];
+export const SPREAD = 10; // sideways steps a liquid block may take before it settles
 
 export class Generator {
   constructor(seed) {
@@ -18,6 +20,9 @@ export class Generator {
     this.nOreKind = makeNoise2D(seed + 6);
     this.nPocket = makeNoise2D(seed + 7);
     this.nTnt = makeNoise2D(seed + 8);
+    this.nSand = makeNoise2D(seed + 9);
+    this.nWater = makeNoise2D(seed + 10);
+    this.gateY = GATES.map((g) => g.row * BLOCK);
     this.col = new Float32Array(6); // scratch: surface + 4 boundaries + bedrock floor
   }
 
@@ -44,17 +49,31 @@ export class Generator {
     if (y >= floor) return CORE;
     let layer = 0;
     while (layer < 4 && y >= c[layer + 1]) layer++;
+    // boss gates: armour right across the field, through rock and caves alike
+    for (const gy of this.gateY) if (y >= gy && y < gy + 2 * BLOCK) return GATE;
     let id = y < surface + BLOCK ? GRASS : LAYER_MATS[layer];
     const depth01 = y / H;
+    // loose sand near the top and gravel lower in the crust: they fall when you dig under them
+    if (id !== GRASS && y < 2000) {
+      const sn = this.nSand(x * 0.011, y * 0.011);
+      if (y < 950 && sn > 0.5) id = SAND;
+      else if (y > 450 && sn < -0.55) id = GRAVEL;
+    }
     // harder pockets of the next layer down
     if (layer < 4 && this.nPocket(x * 0.012, y * 0.012) > 0.68) id = LAYER_MATS[layer + 1];
     // caves: stretched sideways, bigger deeper down, none right under the grass
     if (y > surface + 40) {
       const n = this.nCave(x * 0.0045, y * 0.009) * 0.75 + this.nCave2(x * 0.02, y * 0.02) * 0.25;
-      if (n > 0.62 - depth01 * 0.12) id = AIR;
+      if (n > 0.62 - depth01 * 0.12) {
+        id = AIR;
+        // some caves are flooded (in the crust) or full of lava (deep down): open them and it pours out
+        const wz = this.nWater(x * 0.0032, y * 0.0032);
+        if (y > surface + 90 && y < 1700 && wz > 0.32) id = WATER;
+        else if (y > 3300 && y < 4560 && wz < -0.3) id = LAVA;
+      }
     }
     // ore veins: bands where |noise| is near zero, inside "ore fields" that get more common deeper down
-    if (id !== AIR && y > surface + 20 && this.nPocket(x * 0.0025 + 50, y * 0.0025 + 50) > 0.45 - depth01 * 0.15) {
+    if (id !== AIR && id !== WATER && id !== LAVA && y > surface + 20 && this.nPocket(x * 0.0025 + 50, y * 0.0025 + 50) > 0.45 - depth01 * 0.15) {
       const v = this.nOre(x * 0.009, y * 0.009), wv = 0.045 + depth01 * 0.03;
       if (v > -wv && v < wv) {
         const k = this.nOreKind(x * 0.004, y * 0.004) + depth01 * 1.6 - 0.4;
@@ -62,13 +81,15 @@ export class Generator {
       }
     }
     // TNT blocks: from the clay down, scattered inside sparse "blast zones"
-    if (id !== AIR && id !== BEDROCK && id !== CORE && y > 700 && this.nTnt(x * 0.004 + 40, y * 0.004) > 0.4 && this.hash(x, y, 1) < 0.03) id = TNT;
+    const plain = id !== AIR && id !== BEDROCK && id !== CORE && id !== WATER && id !== LAVA;
+    if (plain && y > 700 && this.nTnt(x * 0.004 + 40, y * 0.004) > 0.4 && this.hash(x, y, 1) < 0.03) id = TNT;
     // rare finds, placed by a hash of the block so they are scattered evenly:
     // treasure chests pay out coins, power crystals start a damage frenzy
-    if (id !== AIR && id !== BEDROCK && id !== CORE && y > surface + 60) {
+    if (plain && y > surface + 60) {
       const h = this.hash(x, y, 2);
       if (h < 0.0025) id = CHEST;
       else if (h < 0.0037 && y > 500) id = CRYSTAL;
+      else if (h < 0.0052 && y < 4850) id = FOSSIL;   // relics for the museum
     }
     return id;
   }
@@ -94,7 +115,7 @@ export class Generator {
         const y = y0 + by * BLOCK;
         if (y >= H) break;
         const id = this.blockAt(xc, y + BLOCK / 2, c);
-        hp[by * BPC + bx] = id === AIR ? 0 : blockHp(id, y + BLOCK / 2);
+        hp[by * BPC + bx] = id === AIR ? 0 : id === WATER || id === LAVA ? SPREAD : blockHp(id, y + BLOCK / 2);
         if (id === AIR) continue;
         const lx = bx * BLOCK;
         for (let ly = by * BLOCK, end = Math.min(ly + BLOCK, H - y0); ly < end; ly++) mat.fill(id, (ly << 8) | lx, ((ly << 8) | lx) + BLOCK);
