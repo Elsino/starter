@@ -127,6 +127,19 @@ test('a 1-wide 9-tall stone fin shatters at the top and its rubble reaches both 
   }
 });
 
+test('a hanging fin keeps its top rows and shatters below them: nothing is left floating', () => {
+  const g = newGame(5), f = arena(g, 150);
+  dig(f, [46, 47, 48, 50, 51, 52], 155, 170);
+  dig(f, [49], 164, 170);
+  const s = f.classify(158 * BW + 49);
+  assert.equal(s.kind, FIN); assert.equal(s.top, 155); assert.equal(s.bot, 163); assert.equal(s.cap, 6);
+  const drops = run(f, 30).filter((d) => d.fin);
+  assert.equal(drops.length, 1, 'one fin failure');
+  assert.equal(drops[0].n, 3, 'the bottom 3 rows shatter');
+  for (let y = 155; y <= 160; y++) assert.equal(f.block(49, y), STONE, 'the top 6 rows hold on');
+  for (let y = 161; y <= 163; y++) assert.notEqual(f.block(49, y), STONE, 'no rock is left hanging below them');
+});
+
 test('a pillar with a node beside it is not a fin', () => {
   const g = newGame(5), f = arena(g, 157);
   dig(f, [46, 47, 48, 50, 51, 52], 157, 165);

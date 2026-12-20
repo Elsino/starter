@@ -287,10 +287,15 @@ export class Field {
       for (const k of above) this.loadShift(k, shift);
       this.drops.push({ x: (c0 + fw / 2) * BLOCK, y: r * BLOCK + BLOCK / 2, n: cells.length / 2, wild, fin: false, id, cells, warn });
     } else {
-      // a fin keeps its base (as tall as it can stand) and shatters above it into rubble that spills into both
-      // shafts: a 2-wide fin's halves to their own sides, a 1-wide fin's rows to alternate sides (where that is air)
-      const { x0, x1, top, bot, cap } = s0, cut = Math.max(top, bot - Math.max(2, Math.floor(cap)));
-      for (let y = top; y <= cut; y++) for (let x = x0; x <= x1; x++) {
+      // a fin keeps its base (as tall as it can stand) and shatters beyond it into rubble that spills into both
+      // shafts: a 2-wide fin's halves to their own sides, a 1-wide fin's rows to alternate sides (where that is air).
+      // A fin that stands on something keeps its bottom rows; one that hangs (open under all of it) keeps its top
+      // rows, where it holds on, so no piece of it is left floating in mid-air
+      const { x0, x1, top, bot, cap } = s0, base = Math.max(2, Math.floor(cap));
+      let stands = false;
+      for (let x = x0; x <= x1; x++) if (!this.weak(x, bot + 1)) stands = true;
+      const y0 = stands ? top : Math.min(bot, top + base), y1 = stands ? Math.max(top, bot - base) : bot;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
         const host = this.block(x, y), rid = RUBBLE_OF[host] || RUBBLE;
         cells.push(host, y);
         this.clearStrain(y * BW + x);
@@ -299,11 +304,13 @@ export class Field {
         if (this.block(x + side, y) === AIR && !this.loose.has(y * BW + x + side)) { tx = x + side; this.setBlock(x, y, AIR, 0); }
         this.setBlock(tx, y, rid, Math.max(1, Math.round(blockHp(rid, y * BLOCK + BLOCK / 2) * (wild ? 1 : 0.6))));
       }
-      for (let y = top; y <= cut; y++) for (let x = x0 - 1; x <= x1 + 1; x++) { this.wake(x, y); this.watchAround(x, y); }
-      for (let y = cut + 1; y <= bot; y++) for (let x = x0; x <= x1; x++) this.clearStrain(y * BW + x);
+      for (let y = y0; y <= y1; y++) for (let x = x0 - 1; x <= x1 + 1; x++) { this.wake(x, y); this.watchAround(x, y); }
+      for (let y = top; y <= bot; y++) if (y < y0 || y > y1) for (let x = x0; x <= x1; x++) this.clearStrain(y * BW + x);
+      // the row of the base next to the break takes the load
+      const by = stands ? y1 + 1 : y0 - 1;
       for (let x = x0; x <= x1; x++) {
-        if (cut + 1 <= bot) this.loadShift((cut + 1) * BW + x, shift);
-        if (top > 0) this.watchAdd((top - 1) * BW + x); // what the fin held up, if anything
+        if (by >= top && by <= bot) this.loadShift(by * BW + x, shift);
+        if (stands && top > 0) this.watchAdd((top - 1) * BW + x); // what the fin held up, if anything
       }
       this.drops.push({ x: ((x0 + x1 + 1) / 2) * BLOCK, y: top * BLOCK + BLOCK / 2, n: cells.length / 2, wild, fin: true, id, cells, warn });
     }

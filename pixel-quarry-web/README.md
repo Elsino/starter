@@ -49,7 +49,8 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
   A ceiling held at both ends spans soil 2 blocks, clay 3, upper mantle 4, lower mantle 5, iron 4 (one end hanging
   free: 2 or 3; both ends free: 1; one less next to water or lava); the more rock above it, the more it weighs.
   A fin, a 1-2 wide wall with open shafts on both sides, stands about 1.5x that span tall per block of width,
-  and above that it shatters at the top into rubble that spills into both shafts. Only the band you are digging
+  and above that it shatters into rubble that spills into both shafts (at the top; a fin that hangs from the
+  rock above it breaks off at the bottom instead). Only the band you are digging
   (and, at half speed, the one above it) strains, a little faster deeper down; a cave you break into is measured
   from then on. Hit a groaning structure and it comes down under control: only as wide as it must, one row thick,
   loose rubble (60% health), a Demolition bonus of 30% of the rock's value and the fallen blocks added to your
