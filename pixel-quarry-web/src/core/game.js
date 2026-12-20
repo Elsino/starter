@@ -107,18 +107,35 @@ export class Game {
     return [top, k < FLOORS.length ? FLOORS[k].row : BH];
   }
 
-  /** Share (0..1) of band k that is dug out: air, caves and liquids count, rock not yet generated doesn't. */
+  /** Share (0..1) of band k that is dug out. Only rock that was there at the start counts: caves and
+   *  water or lava pockets the world began with are left out, so a new floor starts at 0%. */
   bandOpen(k) {
-    const f = this.field, [top, bot] = this.bandRows(k);
-    let open = 0, all = 0;
+    const f = this.field, [top, bot] = this.bandRows(k), mask = this.bandMask(k);
+    let open = 0, all = 0, i = 0;
     for (let bx = 1; bx < BW - 1; bx++) {
-      for (let by = Math.max(top, k === 0 ? this.surfRow[bx] : 0); by < bot; by++) {
-        const id = f.block(bx, by);
+      for (let by = Math.max(top, k === 0 ? this.surfRow[bx] : 0); by < bot; by++, i++) {
+        if (!mask[i]) continue;
         all++;
+        const id = f.block(bx, by);
         if (id === AIR || isFluid(id)) open++;
       }
     }
     return all ? open / all : 1;
+  }
+
+  /** For band k, which blocks the world generated as solid (1) rather than open cave or liquid (0). */
+  bandMask(k) {
+    const masks = (this.bandMasks ||= []);
+    if (masks[k]) return masks[k];
+    const g = this.gen, [top, bot] = this.bandRows(k), out = [];
+    for (let bx = 1; bx < BW - 1; bx++) {
+      const x = bx * BLOCK, c = g.column(x).slice(), xc = x + BLOCK / 2;
+      for (let by = Math.max(top, k === 0 ? this.surfRow[bx] : 0); by < bot; by++) {
+        const id = g.blockAt(xc, by * BLOCK + BLOCK / 2, c);
+        out.push(id === AIR || isFluid(id) ? 0 : 1);
+      }
+    }
+    return (masks[k] = Uint8Array.from(out));
   }
 
   /** Opens floor k: a seal breaks away, a gate can now be hit. */

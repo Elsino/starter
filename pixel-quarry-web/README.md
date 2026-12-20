@@ -32,7 +32,8 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
   (soil, clay, mantle rock, molten iron, core iron, ores), and deeper blocks pay more
 - **Floors**: sealed layers of black glass (with a glowing ward line) split the ground into floors, and the
   boss gates count as floors too. A seal can't be broken: each floor holds **3 glowing stability nodes**.
-  Break 2 of them **and** dig out 35% of the floor (40% further down, 45% at the bottom) and the seal shatters.
+  Break 2 of them **and** dig out 35% of its rock (40% further down, 45% at the bottom; natural caves and
+  pockets do not count) and the seal shatters.
   Clearing 65% and 90% of a floor pays extra bonuses. A gate only starts taking damage once the floor above it
   is open. The bar at the top shows how much is dug and how many nodes are broken
 - **Speed counts**: hits do more damage the faster a ball moves (about ×1 at 300 px/s, up to ×2.5 near top
@@ -179,7 +180,7 @@ In the browser console, `pq.game` and `pq.view` give you the live game (e.g. `pq
 ### Changes from the outside review (December 2026)
 An outside review of the game led to this round. The game before it is kept at git commit `2d7e67b`
 and as the separate "Pixel Quarry (Classic)" artifact, so you can compare or go back.
-- Floors: stability nodes and lower quotas (above); a run to the core now takes about 35 to 50 minutes
+- Floors: stability nodes and lower quotas (above); a run to the core now takes about 40 to 60 minutes
 - Weapon roles: the laser is the hard-rock and gate breaker, the bomb blasts about 2 blocks with falloff,
   splitter children share one energy budget, the quake hits a fixed area, crit is capped at 30%,
   cooldown cuts at 50%, cannons at 3
@@ -233,8 +234,8 @@ npm test                              # unit tests
 node tools/balance-scenarios.mjs 90 3 # 5 bot profiles x 3 seeds
 node tools/weapon-bench.mjs           # weapon efficiency
 ```
-Last scenario run (median minutes to the core): baseline 37, drill-heavy 25, bomb-heavy 43, auto 49, casual 52;
-every bot won, the longest gap between floors was 4 to 11 minutes.
+Last scenario run (median minutes to the core): baseline 42, drill-heavy 31, bomb-heavy 42, auto 47, casual 58;
+every bot won, the longest gap between floors was 6 to 9 minutes.
 
 `balance.mjs` prints coins, blocks mined, deepest point and upgrade levels each minute. Change numbers in
 `src/core/economy.js` (`UPGRADES`, `recompute()`), block health and value in `src/core/materials.js` (`blockHp`, `depthValue`), then run it again.
