@@ -8,6 +8,7 @@ import { SPREAD } from './generator.js';
 const MAX_EVENTS = 6000;
 const BPC_SHIFT = SHIFT - BSHIFT; // log2(blocks per chunk side)
 const FLOW_LOOK = 16;       // how far (blocks) surface liquid looks along its row for a drop to run to
+const PUSH_LOOK = 64;       // how far back along its row surface liquid feels the push of a taller column
 export const TNT_RADIUS = 40;
 
 export class Field {
@@ -283,14 +284,27 @@ export class Field {
               if (sx < 1 || sx >= BW - 1 || this.block(sx, by) !== AIR) continue;
               tx = sx; ty = by; break;
             }
-          } else if (this.hp[c.ci][c.bi] > 0) {
+          } else {
             let best = 99, bdx = 0;
-            for (const dx of [d, -d]) {
-              for (let s = 1, sx = bx + dx; s <= FLOW_LOOK && sx >= 1 && sx < BW - 1 && this.block(sx, by) === AIR; s++, sx += dx) {
-                if (by + 1 < BH && this.block(sx, by + 1) === AIR) { if (s < best) { best = s; bdx = dx; } break; }
+            if (this.hp[c.ci][c.bi] > 0) {
+              for (const dx of [d, -d]) {
+                for (let s = 1, sx = bx + dx; s <= FLOW_LOOK && sx >= 1 && sx < BW - 1 && this.block(sx, by) === AIR; s++, sx += dx) {
+                  if (by + 1 < BH && this.block(sx, by + 1) === AIR) { if (s < best) { best = s; bdx = dx; } break; }
+                }
+              }
+              if (bdx) this.hp[c.ci][c.bi]--;
+            }
+            // pushed by a taller column behind it (liquid along its row with liquid on top): it runs away from
+            // that column, so a pool pours along a flat tunnel until it is down to the tunnel's level. Always
+            // away from the push, so it never steps back either
+            for (let j = 0; j < 2 && !bdx; j++) {
+              const dx = j ? -d : d, nx = bx + dx;
+              if (nx < 1 || nx >= BW - 1 || this.block(nx, by) !== AIR) continue;
+              for (let s = 1, sx = bx - dx; s <= PUSH_LOOK && sx >= 0 && sx < BW && isFluid(this.block(sx, by)); s++, sx -= dx) {
+                if (by > 0 && isFluid(this.block(sx, by - 1))) { bdx = dx; break; }
               }
             }
-            if (bdx) { this.hp[c.ci][c.bi]--; tx = bx + bdx; ty = by; }
+            if (bdx) { tx = bx + bdx; ty = by; }
           }
         }
       }

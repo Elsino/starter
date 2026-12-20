@@ -806,12 +806,13 @@ class LightSlots {
     on.fill(0);
     // chosen balls that already have a slot keep it
     for (let j = 0; j < m; j++) { const k = map.get(b.uid[cand[j]]); if (k !== undefined) { on[k] = 1; cand[j] = -1 - cand[j]; } }
-    // the others take a free slot, or the dimmest one that is fading out
+    // the others take a free slot, or one whose light has (almost) faded out. A light that is still bright is
+    // never taken over: the new ball waits a few frames for it, so no light ever goes out in one frame
     for (let j = 0; j < m; j++) {
       if (cand[j] < 0) { cand[j] = -1 - cand[j]; continue; }
       let k = -1, lw = 2;
       for (let s = 0; s < n; s++) if (!on[s] && (uid[s] === 0 ? -1 : this.w[s]) < lw) { lw = uid[s] === 0 ? -1 : this.w[s]; k = s; }
-      if (k < 0) break;
+      if (k < 0 || lw > 0.08) continue;
       uid[k] = b.uid[cand[j]]; this.w[k] = 0; on[k] = 1;
     }
     map.clear();
@@ -1471,7 +1472,7 @@ export class View {
     if (!this.shakeOn) this.shake = 0;
     if (this.shake > 0) {
       this.shake = Math.max(0, this.shake - dt * 3);
-      const t = this.time.value * 14, a = this.shake * 4.5;
+      const t = this.time.value * 38, a = this.shake * 4.5;   // about 6 and 14 Hz: a felt rumble, but smooth from frame to frame
       sx = a * (0.6 * Math.sin(t) + 0.4 * Math.sin(t * 2.31 + 1.7));
       sy = a * (0.6 * Math.sin(t * 1.13 + 4.2) + 0.4 * Math.sin(t * 2.67 + 0.4));
     }

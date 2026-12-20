@@ -37,3 +37,22 @@ test('water levels out in a basin and comes to rest without jittering back and f
   assert.ok(Math.max(...hts) - Math.min(...hts) <= 1, `level surface (heights ${hts.join('')})`);
   assert.ok(back < 120, `few back-and-forth moves (${back})`);
 });
+
+test('a pool pours along a long flat tunnel into a pit and ends at the tunnel level', () => {
+  const g = new Game(1); g.generateAll(); const f = g.field;
+  const X0 = 30, Y0 = 150, W = 44, H = 12;
+  for (let y = Y0 - 3; y <= Y0 + H; y++) for (let x = X0 - 1; x <= X0 + W; x++) f.setBlock(x, y, STONE);
+  // a pool (10 wide, rows Y0..Y0+6), a 1-high tunnel 24 blocks long at row Y0+6, then a pit 10 wide
+  for (let y = Y0 - 2; y < Y0 + 7; y++) for (let x = X0; x < X0 + 10; x++) f.setBlock(x, y, y >= Y0 ? WATER : AIR, 30);
+  for (let x = X0 + 10; x < X0 + 34; x++) f.setBlock(x, Y0 + 6, AIR);
+  for (let y = Y0 - 2; y < Y0 + H; y++) for (let x = X0 + 34; x < X0 + W; x++) f.setBlock(x, y, AIR);
+  for (let y = Y0 - 3; y <= Y0 + H; y++) for (let x = X0 - 1; x <= X0 + W; x++) f.active.add(y * BW + x);
+  let t = 0;
+  for (; t < 600 && f.active.size; t++) f.settle();
+  assert.ok(t < 300, `comes to rest (${t} ticks)`);
+  let above = 0, pit = 0;
+  for (let y = Y0 - 2; y < Y0 + 6; y++) for (let x = X0; x < X0 + 10; x++) if (f.block(x, y) === WATER) above++;
+  for (let y = Y0 + 7; y < Y0 + H; y++) for (let x = X0 + 34; x < X0 + W; x++) if (f.block(x, y) === WATER) pit++;
+  assert.equal(above, 0, 'the pool drains down to the tunnel');
+  assert.ok(pit >= 30, `the pit fills (${pit})`);
+});
