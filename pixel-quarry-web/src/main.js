@@ -64,7 +64,7 @@ async function start(hotData = {}) {
   });
   if (save) {
     document.getElementById('startBtn').textContent = 'Continue digging';
-    document.getElementById('lead').textContent = `Welcome back: ${new Intl.NumberFormat('en').format(save.mined)} pixels mined so far.`;
+    document.getElementById('lead').textContent = `Welcome back: ${new Intl.NumberFormat('en').format(save.mined)} rocks mined so far.`;
   }
 
   // ── input ──────────────────────────────────────────────────────────────
@@ -172,7 +172,7 @@ async function start(hotData = {}) {
     const t = game.wonAt, mins = Math.floor(t / 60), hrs = Math.floor(mins / 60);
     const stats = [
       [hrs ? `${hrs} h ${mins % 60} min` : `${mins} min`, 'Time to the center'],
-      [fmt(game.field.mined), 'Pixels mined'],
+      [fmt(game.field.mined), 'Rocks mined'],
       [fmt(game.eco.balls), 'Balls dropped'],
       [fmt(game.eco.earned), 'Coins earned'],
     ];

@@ -32,8 +32,10 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
   flowing molten iron, a white-hot core), a visible side wall under every ledge and a soft cast shadow
 - Balls are shaded spheres with a shadow, a glow that grows with depth and a little motion stretch
 - Sky with sun, drifting clouds, hills, a far-off town and trees; dark rock frames the field edges
-- Hidden back wall that digging reveals: roots, a buried village, fossils, olivine and diamonds,
-  bridgmanite crystals, glowing cracks, rivers of liquid iron and the inner core's crystal lattice
+- Digging opens onto a glowing cavern that is different in every real layer: a flooded cave with a
+  sunken village and light shafts, a glow-mushroom cavern, an emerald geode with diamonds, a sapphire
+  and amethyst geode, a sea of liquid iron and the blazing inner core, with shimmering water light
+  and drifting glowing motes
 - Floating coin numbers for ore, "BOOM!" for TNT, icons in the shop, an Earth cross-section on the start card
 - Ball physics written by hand: gravity, sub-steps (never skips a pixel), bounce off the surface normal
 - Balls **plow** through pixels they can break and bounce off ones they can't, so Damage upgrades turn bouncing into drilling
@@ -91,7 +93,7 @@ src/
     game.js            ties it together: drop(), step(), generate()
     materials.js noise.js rng.js
   render/view.js       three.js: chunk textures + fake-3D shader, balls, debris, camera
-  render/background.js sky, clouds and the hidden back wall
+  render/background.js sky, clouds and the glowing caverns behind the rock
   ui/popups.js         floating coin numbers
   ui/hud.js            top bar, shop, minimap
   audio/sfx.js         Web Audio blips and TNT booms

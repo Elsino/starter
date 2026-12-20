@@ -1,7 +1,6 @@
 // Everything behind the rock: the sky (with sun, hills, a far-off town and
-// drifting clouds) and the hidden back wall that digging reveals: roots, a
-// buried village, fossils, olivine and diamonds, bridgmanite, rivers of liquid
-// iron and the crystal lattice of the inner core.
+// drifting clouds) and the glowing caverns that digging reveals, a different
+// one in each real layer of the Earth.
 import * as THREE from 'three';
 import { W, H } from '../config.js';
 import { mulberry32 } from '../core/rng.js';
@@ -30,8 +29,50 @@ function plane(w, h, map, x, y, order, extra = {}) {
   return m;
 }
 
+const WALL_VERT = /* glsl */`
+  out vec2 vUv; out vec2 vWorld;
+  void main() {
+    vUv = uv;
+    vec4 w = modelMatrix * vec4(position, 1.0);
+    vWorld = w.xy;
+    gl_Position = projectionMatrix * viewMatrix * w;
+  }`;
+const WALL_FRAG = /* glsl */`
+  precision highp float;
+  uniform sampler2D map; uniform float time;
+  in vec2 vUv; in vec2 vWorld; out vec4 outColor;
+  float hash(vec2 p) {
+    uvec2 v = uvec2(ivec2(floor(p)) + 65536) * 1664525u + 1013904223u;
+    v.x += v.y * 1664525u; v.y += v.x * 1664525u; v ^= v >> 16u; v.x += v.y * 1664525u;
+    return float(v.x) * (1.0 / 4294967295.0);
+  }
+  void main() {
+    vec3 c = texture(map, vUv).rgb;
+    vec2 p = vec2(vWorld.x, -vWorld.y);
+    float under = smoothstep(215.0, 280.0, p.y);
+    // caustics in the flooded cave
+    float aq = under * (1.0 - smoothstep(560.0, 680.0, p.y));
+    float ca = sin(p.x * 0.045 + time * 0.9 + sin(p.y * 0.03 + time * 0.5) * 2.0) * sin(p.y * 0.05 - time * 0.7 + sin(p.x * 0.02) * 2.0);
+    c += vec3(0.3, 0.7, 0.8) * pow(max(ca, 0.0), 3.0) * 0.2 * aq;
+    // glowing motes, one in some cells of a 26 px grid, wandering and twinkling
+    vec2 id = floor(p / 26.0), f = p - id * 26.0;
+    float h = hash(id);
+    if (h < 0.4 && under > 0.0) {
+      vec2 ctr = 7.0 + vec2(hash(id + 3.0), hash(id + 7.0)) * 12.0;
+      ctr += vec2(sin(time * 0.6 + h * 40.0), cos(time * 0.45 + h * 23.0)) * 4.0;
+      float d = length(f - ctr), tw = 0.55 + 0.45 * sin(time * (1.5 + h * 3.0) + h * 60.0);
+      vec3 mc = p.y < 650.0 ? vec3(0.75, 0.95, 1.0)
+        : p.y < 1850.0 ? (h < 0.2 ? vec3(1.0, 0.55, 0.9) : vec3(0.55, 1.0, 0.9))
+        : p.y < 3250.0 ? vec3(0.6, 1.0, 0.65)
+        : p.y < 4650.0 ? vec3(0.8, 0.65, 1.0) : vec3(1.0, 0.65, 0.3);
+      c += mc * (smoothstep(2.6, 0.0, d) * 0.85 + smoothstep(9.0, 0.0, d) * 0.18) * tw * under;
+    }
+    outColor = vec4(c, 1.0);
+  }`;
+
 export function makeBackground(gen, seed, skyAbove) {
   const rand = mulberry32(seed + 99);
+  const time = { value: 0 };
   const R = (a, b) => a + rand() * (b - a);
   const group = new THREE.Group();
 
@@ -96,61 +137,85 @@ export function makeBackground(gen, seed, skyAbove) {
     g.beginPath(); g.arc(x - s * 0.35, y - s * 2.1, s * 0.45, 0, Math.PI * 2); g.fill();
   }
 
-  // the back wall, layer by layer along the real (wavy) boundaries
-  const bands = [
-    ['#3e2918', '#2e1d11'], // topsoil
-    ['#3f2415', '#2b1810'], // clay (rest of the crust)
-    ['#2b3431', '#212827'], // upper mantle (olivine-green rock)
-    ['#24232f', '#191823'], // lower mantle
-    ['#3c1208', '#64200a'], // outer core (liquid iron)
-    ['#8a5414', '#d49a2a'], // inner core
-  ];
+  // ---------- the hidden caverns behind the rock ----------
+  // Every real layer hides its own glowing cave, so digging opens onto colour, not dirt:
+  // a flooded cave with a sunken village, a glow-mushroom cavern, an emerald geode,
+  // a sapphire-and-amethyst geode, a sea of liquid iron and the blazing inner core.
   const top = (k, qx) => (k === 0 ? cols[qx][0] + 12 : cols[qx][k]) / Q;
-  for (let k = 0; k < 6; k++) {
-    const y0 = (k === 0 ? 150 : cols[0][k]) / Q, y1 = (k === 5 ? H : cols[0][k + 1]) / Q;
-    const gr = g.createLinearGradient(0, y0, 0, y1);
-    gr.addColorStop(0, bands[k][0]); gr.addColorStop(1, bands[k][1]);
-    g.fillStyle = gr;
+  const bandPath = (k) => {
     g.beginPath(); g.moveTo(0, top(k, 0));
     for (let qx = 1; qx <= cw; qx++) g.lineTo(qx, top(k, qx));
-    g.lineTo(cw, ch); g.lineTo(0, ch); g.fill();
+    g.lineTo(cw, ch); g.lineTo(0, ch);
+  };
+  const themes = [
+    ['#145a78', '#0b2f4c'], // flooded cave (topsoil)
+    ['#341a55', '#1c0f36'], // glow-mushroom cavern (clay, rest of the crust)
+    ['#11523f', '#0b2f33'], // emerald geode (upper mantle)
+    ['#1d2260', '#2a1157'], // sapphire and amethyst geode (lower mantle)
+    ['#5c1a08', '#b0400e'], // sea of liquid iron (outer core)
+    ['#c98a22', '#ffe08a'], // inner core
+  ];
+  const zone = [[160, 600], [600, 1800], [1800, 3200], [3200, 4600], [4600, 4890], [4890, H]];
+  for (let k = 0; k < 6; k++) {
+    const gr = g.createLinearGradient(0, zone[k][0] / Q, 0, zone[k][1] / Q);
+    gr.addColorStop(0, themes[k][0]); gr.addColorStop(1, themes[k][1]);
+    g.fillStyle = gr; bandPath(k); g.fill();
   }
   // clip everything after this to below the ground
   g.save();
-  g.beginPath(); g.moveTo(0, top(0, 0));
-  for (let qx = 1; qx <= cw; qx++) g.lineTo(qx, top(0, qx));
-  g.lineTo(cw, ch); g.lineTo(0, ch); g.clip();
+  bandPath(0); g.clip();
+  const ZY = (k) => R(zone[k][0] + 30, zone[k][1] - 20) / Q;
+  const glowing = (color, blur, draw) => { g.save(); g.shadowColor = color; g.shadowBlur = blur; draw(); g.restore(); };
 
-  // soft blotches and grain so the wall reads as rock, not paint
-  for (let i = 0; i < 5000; i++) {
-    const x = R(0, cw), y = R(0, ch), r = R(2, 16);
-    g.fillStyle = rand() < 0.5 ? 'rgba(255,240,220,0.025)' : 'rgba(0,0,0,0.07)';
-    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+  // soft pools of light so no wall is flat
+  g.globalCompositeOperation = 'lighter';
+  const pools = ['rgba(90,200,255,', 'rgba(200,90,255,', 'rgba(80,255,170,', 'rgba(120,120,255,', 'rgba(255,140,40,', 'rgba(255,240,180,'];
+  for (let k = 0; k < 6; k++) {
+    const n = Math.round(((zone[k][1] - zone[k][0]) / 1400) * 60) + 6;
+    for (let i = 0; i < n; i++) {
+      const x = R(0, cw), y = ZY(k), r = R(25, 90);
+      const rg2 = g.createRadialGradient(x, y, 0, x, y, r);
+      rg2.addColorStop(0, pools[k] + R(0.06, 0.14) + ')'); rg2.addColorStop(1, pools[k] + '0)');
+      g.fillStyle = rg2; g.fillRect(x - r, y - r, r * 2, r * 2);
+    }
   }
-  for (let i = 0; i < 70000; i++) {
-    g.fillStyle = rand() < 0.45 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.16)';
+  g.globalCompositeOperation = 'source-over';
+  // fine speckle
+  for (let i = 0; i < 40000; i++) {
+    g.fillStyle = rand() < 0.5 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.12)';
     g.fillRect(R(0, cw) | 0, R(0, ch) | 0, 1, 1);
   }
-  // strata lines in the crust
-  g.lineWidth = 1;
-  for (let i = 0; i < 70; i++) {
-    const y = R(330, 1780) / Q, a = R(2, 6), f = R(0.005, 0.02), ph = R(0, 6);
-    g.strokeStyle = rand() < 0.5 ? 'rgba(255,210,160,0.05)' : 'rgba(0,0,0,0.12)';
-    g.beginPath();
-    for (let x = 0; x <= cw; x += 4) g.lineTo(x, y + a * Math.sin(x * f + ph));
-    g.stroke();
-  }
-  // a faint glowing seam along every layer boundary
-  for (let k = 1; k <= 5; k++) {
-    g.strokeStyle = k >= 4 ? 'rgba(255,150,60,0.35)' : 'rgba(255,220,170,0.1)';
-    g.lineWidth = k >= 4 ? 2 : 1;
-    g.beginPath(); g.moveTo(0, top(k, 0));
-    for (let qx = 1; qx <= cw; qx++) g.lineTo(qx, top(k, qx));
-    g.stroke();
-  }
 
-  // roots just under the grass
-  g.strokeStyle = 'rgba(120,80,45,0.55)';
+  // --- flooded cave: light shafts, ripples, a sunken village, roots, bubbles, fish ---
+  g.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 22; i++) {
+    const x = R(-40, cw), w = R(8, 26), y0 = 150 / Q, y1 = R(420, 600) / Q, lean = R(10, 40);
+    const sh = g.createLinearGradient(0, y0, 0, y1);
+    sh.addColorStop(0, 'rgba(190,240,255,0.16)'); sh.addColorStop(1, 'rgba(190,240,255,0)');
+    g.fillStyle = sh;
+    g.beginPath(); g.moveTo(x, y0); g.lineTo(x + w, y0); g.lineTo(x + w + lean, y1); g.lineTo(x + lean, y1); g.fill();
+  }
+  g.globalCompositeOperation = 'source-over';
+  g.lineWidth = 1;
+  for (let i = 0; i < 40; i++) {
+    const y = ZY(0), a = R(1, 3), f = R(0.03, 0.08), ph = R(0, 6), x0 = R(0, cw), len = R(30, 120);
+    g.strokeStyle = 'rgba(170,235,255,0.12)';
+    g.beginPath();
+    for (let x = x0; x <= x0 + len; x += 2) g.lineTo(x, y + a * Math.sin(x * f + ph));
+    g.stroke();
+  }
+  for (let i = 0; i < 34; i++) {
+    const x = R(0, cw - 24), base = R(380, 590) / Q, w = R(10, 18), h = R(8, 15);
+    g.fillStyle = 'rgba(6,28,44,0.8)'; g.fillRect(x, base - h, w, h);
+    g.beginPath(); g.moveTo(x - 2, base - h); g.lineTo(x + w / 2, base - h - 7); g.lineTo(x + w + 2, base - h); g.fill();
+    if (rand() < 0.15) { g.fillRect(x + w, base - h - 10, 5, h + 10); g.beginPath(); g.moveTo(x + w - 1, base - h - 10); g.lineTo(x + w + 2.5, base - h - 17); g.lineTo(x + w + 6, base - h - 10); g.fill(); }
+    glowing('rgba(255,210,120,1)', 6, () => {
+      g.fillStyle = 'rgba(255,214,130,0.85)';
+      if (rand() < 0.8) g.fillRect(x + 2, base - h + 3, 3, 3);
+      if (rand() < 0.8) g.fillRect(x + w - 5, base - h + 3, 3, 3);
+    });
+  }
+  g.strokeStyle = 'rgba(5,24,38,0.75)';
   const root = (x, y, a, len, w) => {
     if (len < 3 || w < 0.4) return;
     const x2 = x + Math.cos(a) * len, y2 = y + Math.sin(a) * len;
@@ -158,113 +223,162 @@ export function makeBackground(gen, seed, skyAbove) {
     root(x2, y2, a + R(-0.5, 0.5), len * 0.75, w * 0.7);
     if (rand() < 0.5) root(x2, y2, a + R(-1.1, 1.1), len * 0.55, w * 0.6);
   };
-  for (let i = 0; i < 60; i++) { const x = R(0, cw); root(x, surf(x) + 6, Math.PI / 2 + R(-0.3, 0.3), R(6, 12), 2); }
+  for (let i = 0; i < 70; i++) { const x = R(0, cw); root(x, surf(x) + 6, Math.PI / 2 + R(-0.3, 0.3), R(6, 14), 2.2); }
+  g.lineWidth = 1;
+  for (let i = 0; i < 160; i++) {
+    const x = R(0, cw), y = ZY(0), r = R(0.8, 2.6);
+    g.strokeStyle = 'rgba(200,245,255,0.45)';
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke();
+  }
+  for (let i = 0; i < 26; i++) {
+    const x = R(10, cw - 10), y = R(260, 560) / Q, s = R(2.5, 5), dir = rand() < 0.5 ? 1 : -1;
+    glowing('rgba(110,230,255,0.9)', 5, () => {
+      g.fillStyle = 'rgba(120,225,240,0.7)';
+      g.beginPath(); g.ellipse(x, y, s, s * 0.45, 0, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.moveTo(x - dir * s * 0.8, y); g.lineTo(x - dir * s * 1.6, y - s * 0.5); g.lineTo(x - dir * s * 1.6, y + s * 0.5); g.fill();
+    });
+  }
 
-  // a buried village in the topsoil and clay
-  for (let i = 0; i < 34; i++) {
-    const x = R(0, cw - 24), base = R(300, 560) / Q, w = R(10, 18), h = R(8, 15);
-    g.fillStyle = 'rgba(150,92,52,0.5)'; g.fillRect(x, base - h, w, h);
-    g.fillStyle = 'rgba(110,50,32,0.6)';
-    g.beginPath(); g.moveTo(x - 2, base - h); g.lineTo(x + w / 2, base - h - 7); g.lineTo(x + w + 2, base - h); g.fill();
-    g.fillStyle = 'rgba(255,205,120,0.4)';
-    g.fillRect(x + 2, base - h + 3, 3, 3); g.fillRect(x + w - 5, base - h + 3, 3, 3);
-    g.fillStyle = 'rgba(60,32,18,0.6)'; g.fillRect(x + w / 2 - 1.5, base - 5, 3, 5);
-    if (rand() < 0.15) { // a little church tower
-      g.fillStyle = 'rgba(150,92,52,0.5)'; g.fillRect(x + w, base - h - 10, 5, h + 10);
-      g.fillStyle = 'rgba(110,50,32,0.6)';
-      g.beginPath(); g.moveTo(x + w - 1, base - h - 10); g.lineTo(x + w + 2.5, base - h - 17); g.lineTo(x + w + 6, base - h - 10); g.fill();
+  // --- glow-mushroom cavern: mushrooms, hanging glow vines, glowworms, pale fossils ---
+  const capColors = ['#5ef0ff', '#ff6ad5', '#b6ff5c', '#ffb35c'];
+  for (let i = 0; i < 260; i++) {
+    const cx = R(0, cw), cy = ZY(1), col = capColors[(rand() * capColors.length) | 0];
+    const n = 1 + ((rand() * 3) | 0);
+    for (let m = 0; m < n; m++) {
+      const s = R(3, 11) * (m ? 0.6 : 1), x = cx + m * R(-14, 14), y = cy + m * R(0, 4);
+      g.fillStyle = 'rgba(225,210,245,0.55)'; g.fillRect(x - s * 0.15, y - s * 1.2, s * 0.3, s * 1.2);
+      glowing(col, s * 1.6, () => {
+        g.fillStyle = col; g.globalAlpha = 0.85;
+        g.beginPath(); g.ellipse(x, y - s * 1.2, s, s * 0.6, 0, Math.PI, 0); g.fill();
+        g.globalAlpha = 1;
+      });
+      g.fillStyle = 'rgba(255,255,255,0.55)';
+      for (let d = 0; d < 3; d++) { g.beginPath(); g.arc(x + R(-0.6, 0.6) * s, y - s * 1.2 - R(0.15, 0.45) * s, s * 0.09, 0, Math.PI * 2); g.fill(); }
     }
   }
-  // old pipes and a mine cart track
-  g.strokeStyle = 'rgba(120,130,140,0.25)'; g.lineWidth = 2;
-  for (let i = 0; i < 8; i++) { const y = R(640, 1000) / Q, x = R(0, cw - 200); g.beginPath(); g.moveTo(x, y); g.lineTo(x + R(80, 200), y); g.stroke(); }
-
-  // fossils in the deep crust: ammonites, fish and a long-necked skeleton or two
+  for (let i = 0; i < 140; i++) {
+    let x = R(0, cw), y = ZY(1) - 30;
+    const len = R(20, 60), col = rand() < 0.5 ? 'rgba(120,255,220,0.9)' : 'rgba(255,140,230,0.9)';
+    g.strokeStyle = 'rgba(70,130,90,0.5)'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(x, y);
+    const pts = [];
+    for (let k = 0; k < len; k += 3) { x += R(-1.2, 1.2); y += 3; g.lineTo(x, y); if (rand() < 0.3) pts.push([x, y]); }
+    g.stroke();
+    glowing(col, 5, () => { g.fillStyle = col; for (const [px, py] of pts) { g.beginPath(); g.arc(px, py, 1.2, 0, Math.PI * 2); g.fill(); } });
+  }
+  glowing('rgba(150,255,240,1)', 4, () => {
+    g.fillStyle = 'rgba(170,255,240,0.8)';
+    for (let i = 0; i < 500; i++) g.fillRect(R(0, cw), ZY(1), 1, 1);
+  });
   g.lineWidth = 1;
-  for (let i = 0; i < 70; i++) {
-    const x = R(0, cw), y = R(700, 1750) / Q, kind = rand();
-    g.strokeStyle = 'rgba(232,220,190,0.35)';
+  for (let i = 0; i < 50; i++) {
+    const x = R(0, cw), y = ZY(1), kind = rand();
+    g.strokeStyle = 'rgba(235,220,255,0.32)';
     if (kind < 0.55) {
       const s = R(0.5, 1.1);
       g.beginPath();
       for (let a = 0; a < 14; a += 0.25) { const r = 0.55 * a * s; g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); }
       g.stroke();
-    } else if (kind < 0.9) {
+    } else {
       g.beginPath(); g.moveTo(x - 10, y); g.lineTo(x + 10, y); g.stroke();
       for (let k = -7; k <= 7; k += 3) { g.beginPath(); g.moveTo(x + k, y - 4 + Math.abs(k) * 0.3); g.lineTo(x + k, y + 4 - Math.abs(k) * 0.3); g.stroke(); }
       g.beginPath(); g.moveTo(x + 10, y); g.lineTo(x + 14, y - 3); g.lineTo(x + 14, y + 3); g.closePath(); g.stroke();
-    } else {
-      g.beginPath();
-      for (let k = 0; k < 40; k++) { const px = x + k * 1.6, py = y - 14 * Math.sin(Math.min(1, k / 14) * Math.PI / 2) + (k > 14 ? (k - 14) * 0.3 : 0); g.lineTo(px, py); }
-      g.stroke();
-      for (let k = 16; k < 34; k += 3) { g.beginPath(); g.moveTo(x + k * 1.6, y - 10); g.lineTo(x + k * 1.6, y - 3); g.stroke(); }
     }
   }
 
-  // crystals: olivine and diamonds in the upper mantle, bridgmanite in the lower
+  // --- geodes: agate nodules and glowing crystal clusters ---
+  const agate = (x, y, r, colors) => {
+    for (let k = 0; k < 7; k++) {
+      g.fillStyle = colors[k % colors.length];
+      g.beginPath(); g.ellipse(x, y, r * (1 - k * 0.13), r * 0.7 * (1 - k * 0.13), 0.3, 0, Math.PI * 2); g.fill();
+    }
+  };
   const crystal = (x, y, s, fill, edge, glow) => {
     g.save();
     if (glow) { g.shadowColor = glow; g.shadowBlur = s * 1.5; }
-    const n = 2 + (rand() * 3 | 0);
+    const n = 2 + (rand() * 4 | 0);
     for (let k = 0; k < n; k++) {
-      const a = -Math.PI / 2 + R(-0.7, 0.7), l = s * R(1.2, 2.2), w = s * 0.45;
+      const a = -Math.PI / 2 + R(-0.8, 0.8), l = s * R(1.2, 2.4), w = s * 0.45;
       const tx = x + Math.cos(a) * l, ty = y + Math.sin(a) * l;
       const nx = -Math.sin(a) * w, ny = Math.cos(a) * w;
       g.fillStyle = fill; g.strokeStyle = edge; g.lineWidth = 1;
       g.beginPath(); g.moveTo(x + nx, y + ny); g.lineTo(tx, ty); g.lineTo(x - nx, y - ny); g.closePath(); g.fill(); g.stroke();
-      g.fillStyle = 'rgba(255,255,255,0.25)';
+      g.fillStyle = 'rgba(255,255,255,0.3)';
       g.beginPath(); g.moveTo(x + nx * 0.4, y + ny * 0.4); g.lineTo(tx, ty); g.lineTo(x, y); g.closePath(); g.fill();
     }
     g.restore();
   };
-  for (let i = 0; i < 120; i++) crystal(R(0, cw), R(1900, 3150) / Q, R(2, 6), 'rgba(110,190,90,0.5)', 'rgba(190,240,160,0.5)', 'rgba(140,230,110,0.6)');
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 26; i++) agate(R(0, cw), ZY(2), R(8, 22), ['rgba(30,110,90,0.6)', 'rgba(120,220,170,0.35)', 'rgba(20,80,70,0.6)', 'rgba(200,255,230,0.3)']);
+  for (let i = 0; i < 260; i++) crystal(R(0, cw), ZY(2), R(2.5, 10), 'rgba(90,220,130,0.55)', 'rgba(200,255,210,0.6)', 'rgba(110,255,160,0.8)');
+  for (let i = 0; i < 40; i++) {
     const x = R(0, cw), y = R(2000, 2400) / Q, s = R(1.5, 3.5);
-    g.save(); g.shadowColor = 'rgba(200,240,255,0.9)'; g.shadowBlur = 8;
-    g.fillStyle = 'rgba(225,245,255,0.75)';
-    g.beginPath(); g.moveTo(x, y - s); g.lineTo(x + s, y); g.lineTo(x, y + s * 1.4); g.lineTo(x - s, y); g.closePath(); g.fill();
-    g.restore();
+    glowing('rgba(220,250,255,1)', 9, () => {
+      g.fillStyle = 'rgba(235,250,255,0.9)';
+      g.beginPath(); g.moveTo(x, y - s); g.lineTo(x + s, y); g.lineTo(x, y + s * 1.4); g.lineTo(x - s, y); g.closePath(); g.fill();
+      g.fillRect(x - s * 2.2, y - 0.25, s * 4.4, 0.5); g.fillRect(x - 0.25, y - s * 2.2, 0.5, s * 4.4);
+    });
   }
-  for (let i = 0; i < 90; i++) crystal(R(0, cw), R(3300, 4550) / Q, R(2, 7), 'rgba(140,100,170,0.32)', 'rgba(200,170,230,0.35)', 'rgba(170,120,230,0.4)');
-  // glowing cracks deep in the lower mantle
-  g.save(); g.shadowColor = 'rgba(255,110,40,0.9)'; g.shadowBlur = 6;
-  for (let i = 0; i < 26; i++) {
-    let x = R(0, cw), y = R(3900, 4550) / Q;
-    g.strokeStyle = 'rgba(255,120,50,0.45)'; g.lineWidth = 1;
-    g.beginPath(); g.moveTo(x, y);
-    for (let k = 0; k < 10; k++) { x += R(-6, 6); y += R(2, 6); g.lineTo(x, y); }
-    g.stroke();
+  for (let i = 0; i < 24; i++) agate(R(0, cw), ZY(3), R(8, 22), ['rgba(80,50,150,0.6)', 'rgba(180,140,255,0.35)', 'rgba(50,40,120,0.6)', 'rgba(230,210,255,0.3)']);
+  for (let i = 0; i < 240; i++) {
+    const blue = rand() < 0.45;
+    crystal(R(0, cw), ZY(3), R(2.5, 10), blue ? 'rgba(90,130,255,0.5)' : 'rgba(170,100,255,0.5)', blue ? 'rgba(190,210,255,0.6)' : 'rgba(230,200,255,0.6)', blue ? 'rgba(110,150,255,0.8)' : 'rgba(190,120,255,0.8)');
   }
-  g.restore();
+  glowing('rgba(255,110,40,0.9)', 6, () => {
+    for (let i = 0; i < 26; i++) {
+      let x = R(0, cw), y = R(3900, 4550) / Q;
+      g.strokeStyle = 'rgba(255,130,60,0.55)'; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(x, y);
+      for (let k = 0; k < 10; k++) { x += R(-6, 6); y += R(2, 6); g.lineTo(x, y); }
+      g.stroke();
+    }
+  });
 
-  // outer core: rivers of liquid iron
-  g.save(); g.shadowColor = 'rgba(255,140,40,1)'; g.shadowBlur = 10;
-  for (let i = 0; i < 18; i++) {
-    const y0 = R(4620, 4860) / Q, a = R(3, 10), f = R(0.01, 0.03), ph = R(0, 6), x0 = R(-100, cw), len = R(150, 500);
-    g.strokeStyle = rand() < 0.5 ? 'rgba(255,170,60,0.6)' : 'rgba(255,110,30,0.55)';
-    g.lineWidth = R(1.5, 4);
-    g.beginPath();
-    for (let x = x0; x <= x0 + len; x += 3) g.lineTo(x, y0 + a * Math.sin(x * f + ph));
-    g.stroke();
-  }
-  g.restore();
+  // --- outer core: rivers of liquid iron ---
+  glowing('rgba(255,150,40,1)', 10, () => {
+    for (let i = 0; i < 22; i++) {
+      const y0 = R(4620, 4860) / Q, a = R(3, 10), f = R(0.01, 0.03), ph = R(0, 6), x0 = R(-100, cw), len = R(150, 500);
+      g.strokeStyle = rand() < 0.5 ? 'rgba(255,190,80,0.7)' : 'rgba(255,120,30,0.6)';
+      g.lineWidth = R(1.5, 4);
+      g.beginPath();
+      for (let x = x0; x <= x0 + len; x += 3) g.lineTo(x, y0 + a * Math.sin(x * f + ph));
+      g.stroke();
+    }
+  });
 
-  // inner core: a bright crystal lattice
+  // --- inner core: a bright crystal lattice ---
   const coreTop = cols[0][5] / Q;
-  g.save(); g.shadowColor = 'rgba(255,255,220,1)'; g.shadowBlur = 6;
-  g.strokeStyle = 'rgba(255,250,215,0.45)'; g.lineWidth = 1;
-  for (let x = -ch; x < cw + ch; x += 14) {
-    g.beginPath(); g.moveTo(x, coreTop - 20); g.lineTo(x + 140, ch); g.stroke();
-    g.beginPath(); g.moveTo(x, coreTop - 20); g.lineTo(x - 140, ch); g.stroke();
+  glowing('rgba(255,255,220,1)', 6, () => {
+    g.strokeStyle = 'rgba(255,250,215,0.5)'; g.lineWidth = 1;
+    for (let x = -ch; x < cw + ch; x += 14) {
+      g.beginPath(); g.moveTo(x, coreTop - 20); g.lineTo(x + 140, ch); g.stroke();
+      g.beginPath(); g.moveTo(x, coreTop - 20); g.lineTo(x - 140, ch); g.stroke();
+    }
+  });
+
+  // glowing seams where the layers meet
+  for (let k = 1; k <= 5; k++) {
+    glowing(k >= 4 ? 'rgba(255,150,60,1)' : 'rgba(200,230,255,0.8)', 6, () => {
+      g.strokeStyle = k >= 4 ? 'rgba(255,170,80,0.55)' : 'rgba(210,235,255,0.22)';
+      g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(0, top(k, 0));
+      for (let qx = 1; qx <= cw; qx++) g.lineTo(qx, top(k, qx));
+      g.stroke();
+    });
   }
-  g.restore();
-  // heat haze rising from the core
-  const heat = g.createLinearGradient(0, 4300 / Q, 0, ch);
-  heat.addColorStop(0, 'rgba(255,100,30,0)'); heat.addColorStop(1, 'rgba(255,170,60,0.35)');
-  g.fillStyle = heat; g.fillRect(0, 4300 / Q, cw, ch - 4300 / Q);
   g.restore(); // end of the below-ground clip
 
-  group.add(plane(W, H, texture(cv, true), W / 2, H / 2, 0.1));
+  // the wall is drawn by a small shader that adds moving light: shimmering caustics in
+  // the flooded cave and drifting glowing motes (bubbles, spores, sparks, embers)
+  const wallTex = new THREE.CanvasTexture(cv); // raw colors: the shader writes them out unchanged
+  wallTex.minFilter = THREE.LinearFilter; wallTex.generateMipmaps = false;
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3, transparent: true, depthTest: false, depthWrite: false,
+    uniforms: { map: { value: wallTex }, time },
+    vertexShader: WALL_VERT, fragmentShader: WALL_FRAG,
+  }));
+  wall.position.set(W / 2, -H / 2, 0);
+  wall.renderOrder = 0.1;
+  group.add(wall);
 
   // ---------- sun ----------
   const [suncv, sun] = canvas(256, 256);
@@ -293,10 +407,11 @@ export function makeBackground(gen, seed, skyAbove) {
   const span = W + 3000;
   return {
     group,
-    update(time, camX) {
+    update(t, camX) {
+      time.value = t;
       for (const m of clouds) {
         const u = m.userData;
-        let x = u.x0 + time * u.speed + camX * u.par;
+        let x = u.x0 + t * u.speed + camX * u.par;
         x = ((x + 1500) % span + span) % span - 1500;
         m.position.set(x, -u.y, 0);
       }

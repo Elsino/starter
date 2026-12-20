@@ -6,7 +6,14 @@ export function startAudio() {
   try {
     ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
     if (ctx.state === 'suspended') ctx.resume();
-    if (!master) { master = ctx.createGain(); master.gain.value = 0.35; master.connect(ctx.destination); }
+    if (!master) {
+      // overall volume (raised 50%), with a limiter so big chains of hits never clip
+      master = ctx.createGain(); master.gain.value = 0.35 * 1.5;
+      const limit = ctx.createDynamicsCompressor();
+      limit.threshold.value = -6; limit.knee.value = 6; limit.ratio.value = 12;
+      limit.attack.value = 0.003; limit.release.value = 0.15;
+      master.connect(limit).connect(ctx.destination);
+    }
   } catch { ctx = null; }
 }
 export function setMuted(m) { muted = m; }
