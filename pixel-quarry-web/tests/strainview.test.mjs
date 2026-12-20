@@ -103,3 +103,21 @@ test('field.hot does not change the simulation: the same run with and without it
   };
   assert.deepEqual(play(true), play(false));
 });
+
+test('strained rock that comes into view later shows its level, even when it no longer strains', () => {
+  const g = newGame(5), R = 160, f = arena(g, R - 3);
+  dig(f, range(50, 55), R + 1);
+  f.seen.fill(0); f.strainLv.fill(0);
+  const k = R * BW + 52;
+  for (let t = 0; t < 400 && f.strain[k] < STRAIN.GROAN + 5; t++) { f.strainStep(null, () => 1); f.settle(); }
+  assert.ok(f.strain[k] >= STRAIN.GROAN && f.strainLv[k] === 0, 'groans unseen, shows nothing');
+  // propped at both ends: a 4-wide run within its span holds (and, past CREAK, keeps its strain), no longer watched
+  f.setBlock(50, R + 1, STONE, 100); f.setBlock(55, R + 1, STONE, 100);
+  f.watchAdd(k);
+  for (let t = 0; t < 20; t++) { f.strainStep(null, () => 1); f.settle(); }
+  assert.ok(f.strain[k] >= STRAIN.GROAN && !f.watch.has(k), 'held, still strained, not watched');
+  f.reveal(52, R - 2, 2);              // seen through the rock above (no open block of the cave is uncovered)
+  assert.ok(f.seen[k]);
+  for (let t = 0; t < 5; t++) { f.strainStep(null, () => 1); f.settle(); }
+  assert.equal(f.strainLv[k] & 3, 2, 'shows as groaning once seen');
+});

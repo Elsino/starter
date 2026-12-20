@@ -426,6 +426,8 @@ export class Field {
           const ci = (y >> BPC_SHIFT) * CX + (x >> BPC_SHIFT);
           if (!this.mat[ci]) { this.seenWait.push(i); continue; }
           this.markDirty(ci);
+          // strained rock that comes into view gets measured again, so it shows its level (unseen, it showed none)
+          if (this.strain[i] > 0) this.watchAdd(i);
           const id = this.block(x, y);
           if (id === AIR || isFluid(id)) {
             q.push(x, y);
