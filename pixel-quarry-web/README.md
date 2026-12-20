@@ -44,12 +44,20 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
 - **Fog of war**: rock you haven't dug near is dark, and the ore, chests, crystals, fossils, TNT, caves and
   pockets inside it look like plain rock until you dig within two blocks. Breaking into a cave shows all of it.
   Magnets sense hidden finds around them. Every new game is a new random world (`?seed=123` picks one)
-- **Cave-ins**: rock is rigid, but a ceiling that hangs over a gap wider than its rock can span (soil 3 blocks,
-  clay 4, mantle 5 to 6) or rests on a badly cracked block breaks loose, falls as a slab and lands as rubble
-  that you dig out again. Rubble keeps the toughness of the rock it came from: soil and clay rubble break in a
-  hit, mantle rubble takes 2, lower-mantle rubble 7 and iron slag 15 (about a third of the rock, and it pays less
-  per hit than the rock did). Ore, chests and other finds in a falling slab land whole. Rubble heaps slide into
-  slopes of about 45 to 60 degrees, steeper than sand. Chains are small and rare
+- **Cave-ins**: rock that hangs over more than it can hold fills a strain meter: it creaks at 90, groans at
+  170 and fails at 255, never sooner than 2.75 s after it first creaked, and rock that has creaked does not heal.
+  A ceiling held at both ends spans soil 2 blocks, clay 3, upper mantle 4, lower mantle 5, iron 4 (one end hanging
+  free: 2 or 3; both ends free: 1; one less next to water or lava); the more rock above it, the more it weighs.
+  A fin, a 1-2 wide wall with open shafts on both sides, stands about 1.5x that span tall per block of width,
+  and above that it shatters at the top into rubble that spills into both shafts. Only the band you are digging
+  (and, at half speed, the one above it) strains, a little faster deeper down; a cave you break into is measured
+  from then on. Hit a groaning structure and it comes down under control: only as wide as it must, one row thick,
+  loose rubble (60% health), a Demolition bonus of 30% of the rock's value and the fallen blocks added to your
+  combo. Left alone it caves in wild: wider, 2-3 rows thick, packed rubble, no pay; the rock it rested on takes
+  on the load. Rubble keeps the toughness of the rock it came from: soil and clay rubble break in a hit, mantle
+  rubble takes 2, lower-mantle rubble 7 and iron slag 15 (about a third of the rock, and it pays less per hit
+  than the rock did). Ore, chests and other finds never fall (they hold rock up). Rubble heaps slide into
+  slopes of about 45 to 60 degrees, steeper than sand
 - **Liquids**: water and lava fall, slide and flow sideways; water with more water on top is pushed out, so
   pools level out and pour into any tunnel you open. Water on the surface only runs toward the nearest drop it
   can reach (up to 16 blocks along its row), or away from a taller column that pushes it along a flat tunnel,

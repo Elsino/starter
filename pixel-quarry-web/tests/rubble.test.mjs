@@ -6,30 +6,30 @@ import { newGame } from './helpers.mjs';
 import { Game } from '../src/core/game.js';
 import { looseFlags, looseFell, LOOSE_WILD } from '../src/core/field.js';
 import {
-  AIR, GRASS, TOPSOIL, CLAY, STONE, DEEP, MAGMA, GOLD, WATER, RUBBLE, CLAY_RUBBLE, STONE_RUBBLE, DEEP_RUBBLE, MAGMA_RUBBLE,
+  AIR, BEDROCK, GRASS, TOPSOIL, CLAY, STONE, DEEP, MAGMA, GOLD, WATER, RUBBLE, CLAY_RUBBLE, STONE_RUBBLE, DEEP_RUBBLE, MAGMA_RUBBLE,
   RUBBLE_OF, FALLS, HP, VALUE, HARDNESS, isRubble, blockHp,
 } from '../src/core/materials.js';
 import { BW, BLOCK } from '../src/config.js';
 
 const X0 = 20, X1 = 100, Y0 = 140, Y1 = 175;
 
-/** A game with a closed box of air walled in stone: rows Y0..Y1, columns X0..X1 (walls included). */
+/** A game with a closed box of air walled in bedrock (walls that never cave in): rows Y0..Y1, columns X0..X1. */
 function box(seed = 5) {
   const g = newGame(seed), f = g.field;
   for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) {
     const wall = y === Y0 || y === Y1 || x === X0 || x === X1;
-    f.setBlock(x, y, wall ? STONE : AIR, wall ? 100 : 0);
+    f.setBlock(x, y, wall ? BEDROCK : AIR, wall ? 65535 : 0);
   }
-  f.active.clear(); f.loose.clear(); f.stress.clear();
+  f.active.clear(); f.loose.clear(); f.watch.clear(); f.strain.fill(0);
   return g;
 }
 
-/** Runs the 20 Hz physics (old cave-in rule plus settle) until nothing moves. */
+/** Runs the 20 Hz physics (cave-ins plus settle) until nothing moves. */
 function settleAll(g, max = 3000) {
   const f = g.field;
   for (let t = 0; t < max; t++) {
-    f.collapse(g.rand); f.settle();
-    if (!f.active.size && !f.stress.size && !f.loose.size) return t;
+    f.strainStep(g.rand); f.settle();
+    if (!f.active.size && !f.watch.size && !f.loose.size) return t;
   }
   return max;
 }
@@ -99,16 +99,16 @@ test('a falling slab block carries its cave-in id and flags and counts the rows 
   assert.equal(looseFell(looseFlags(1, true, false, 500)), 63, 'fell is capped at 63');
 });
 
-test('the old cave-in rule still works and leaves rubble of the ceiling rock', () => {
+test('a ceiling that strains past FAIL caves in and leaves rubble of the ceiling rock', () => {
   const g = box(), f = g.field;
-  // solid stone down to row 161, with a 21-wide gap below it: break row 161 and the middle of row 160 falls in
-  for (let y = Y0 + 1; y <= 161; y++) for (let x = X0 + 1; x < X1; x++) f.setBlock(x, y, STONE, 100);
+  // solid stone, with a 21-wide gap dug out of row 161: row 160 hangs over it, strains and falls in
+  for (let y = Y0 + 1; y < Y1; y++) for (let x = X0 + 1; x < X1; x++) f.setBlock(x, y, STONE, 100);
   for (let x = 30; x <= 50; x++) f.breakBlock(x, 161, STONE);
-  f.collapse(g.rand);
+  for (let t = 0; t < 400 && !f.loose.size; t++) f.strainStep(g.rand);
   assert.ok(f.loose.size >= 5, 'a slab broke loose');
   const ids = new Set([...f.loose.values()].map((v) => v & 255));
   assert.equal(ids.size, 1, 'one cave-in, one id');
-  for (const v of f.loose.values()) assert.ok(v & LOOSE_WILD, 'old-rule cave-ins are wild');
+  for (const v of f.loose.values()) assert.ok(v & LOOSE_WILD, 'nobody hit it: a wild cave-in');
   settleAll(g);
   let rubble = 0;
   for (let y = Y0 + 1; y < Y1; y++) for (let x = 30; x <= 50; x++) {

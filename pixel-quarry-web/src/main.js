@@ -702,7 +702,9 @@ async function start(hotData = {}) {
       } else if (n.type === 'cavein') {
         if (caveWait <= 0) {
           caveInSound(n.n); caveWait = 0.3; buzz([20, 20, 40]);
-          if (p && settings.popups) popups.spawn(p[0], p[1], 'Cave-in!', 'cavein');
+          // brought down by a hit while it groaned: a demolition, paid; on its own: a cave-in (only the big ones say so)
+          if (p && settings.popups && n.wild === false) popups.spawn(p[0], p[1], `Demolished! +${fmt(n.amount || 0)}`, 'chest');
+          else if (p && settings.popups && n.n >= 4) popups.spawn(p[0], p[1], 'Cave-in!', 'cavein');
         }
         // shake by distance from the middle of the screen, and never more than a firm rumble: frequent
         // cave-ins must not keep the picture buzzing

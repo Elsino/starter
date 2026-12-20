@@ -2,7 +2,7 @@
 // Every pixel of a block holds the same material; health and cracks are kept per block,
 // so a block cracks bit by bit and then breaks out whole.
 import { W, H, CS, SHIFT, MASK, CX, CY, BLOCK, BSHIFT, BPC, BW, BH } from '../config.js';
-import { AIR, BEDROCK, TNT, CORE, GATE, SEAL, FALLS, SAND, RUBBLE, RUBBLE_OF, WATER, LAVA, STONE, SPAN, blockHp, isFluid, isRubble, gateAtRow, FINDS } from './materials.js';
+import { AIR, BEDROCK, TNT, CORE, GATE, SEAL, FALLS, SAND, RUBBLE, RUBBLE_OF, WATER, LAVA, STONE, SPAN, STRAIN, blockHp, isFluid, isRubble, gateAtRow, FINDS } from './materials.js';
 import { SPREAD } from './generator.js';
 
 const MAX_EVENTS = 6000;
@@ -10,6 +10,11 @@ const BPC_SHIFT = SHIFT - BSHIFT; // log2(blocks per chunk side)
 const FLOW_LOOK = 16;       // how far (blocks) surface liquid looks along its row for a drop to run to
 const PUSH_LOOK = 64;       // how far back along its row surface liquid feels the push of a taller column
 export const TNT_RADIUS = 40;
+const WATCH_CAP = 4000;     // structures (block indices) strainStep keeps an eye on
+const RUN_MAX = 48;         // widest ceiling run measured, in blocks (24 each way from where it is looked at)
+const FIN_MAX = 24;         // tallest fin measured, in blocks
+/** What strainStep found at a block: nothing to hold up, a ceiling run, or a fin (a thin wall between two shafts). */
+export const NONE = 0, CEILING = 1, FIN = 2;
 // A falling slab block carries one number in field.loose: (fell << 10) | (wild << 9) | (controlled << 8) | eventId.
 // fell = rows fallen so far (at most 63), eventId = which cave-in it broke loose in (8 bits, wraps around).
 export const LOOSE_WILD = 1 << 9, LOOSE_CTL = 1 << 8, LOOSE_FELL = 10;
@@ -52,15 +57,23 @@ export class Field {
     this.sight = 2;            // blocks you see around anything you dig out
     this.seenWait = [];        // open blocks found in chunks not generated yet: their caves open up later
     this.seenCount = 0;
-    // cave-ins: rock is rigid, but a ceiling hanging over a gap wider than its rock can span (or held up by a
-    // badly cracked block) breaks loose, falls as a slab and lands as rubble
-    this.stress = new Set();   // blocks whose ceiling needs a look (block index), from breaks and bad cracks
+    // cave-ins: rock that hangs over more than it can hold (a ceiling over too wide a gap, a fin between two shafts
+    // that stands too tall) fills up a strain meter. It creaks, groans, and at 255 fails: a ceiling falls as a slab
+    // and lands as rubble, a fin shatters at the top. Hitting it while it groans brings it down under control
+    this.strain = new Float32Array(BW * BH);   // 0..255 per block; every block of one structure shares the same value
+    this.strainLv = new Uint8Array(BW * BH);   // what the renderer shows: level 0-3 in bits 0-1, bit 4 = fin (seen blocks only)
+    this.creakAt = new Uint32Array(BW * BH);   // tick the block first creaked (0 = not yet): it fails no sooner than STRAIN.WARN later
+    this.stamp = new Uint32Array(BW * BH);     // tick the block's structure was last measured
+    this.watch = new Set();    // blocks whose structure needs measuring (block index, insertion order, at most WATCH_CAP)
+    this.ctl = new Map();      // blocks hit while groaning: block index -> ticks the 'controlled' tag has left
+    this.tick = 1;             // strainStep calls so far (20 a second)
+    this.drops = [];           // structures that failed this step: { x, y, n, wild, fin, id, cells: [material, row, …], warn (s it showed CREAK or worse) }
+    this.creaks = [];          // structures that rose to CREAK or GROAN this step: x, y, level, seen, fin, …
+    this.noWatch = false;
     this.loose = new Map();    // slab blocks falling right now: block index -> looseFlags (rows fallen, wild, controlled, cave-in id)
     this.caveSeq = 0;          // id of the last cave-in (8 bits): every slab block of one cave-in carries it
-    this.caveIns = [];         // this step: x, y, blocks
     this.landed = [];          // slabs that hit the ground this step: x, y
     this.steam = [];           // water that boiled away this step (lava, blasts): x, y
-    this.noStress = false;
   }
 
   /** Rock that can hang as a ceiling (and fall in). */
@@ -76,33 +89,223 @@ export class Field {
     return this.wear[c.ci][c.bi] >= 155;
   }
 
-  /** Looks at the ceilings that lost support this step and lets the ones that are too wide fall in. */
-  collapse(rand, budget = 40) {
-    if (!this.stress.size) return;
-    const list = [...this.stress]; this.stress.clear();
-    let n = 0;
-    for (const k of list) {
-      if (n++ >= budget) { this.stress.add(k); continue; }
-      const bx = k % BW, r = ((k / BW) | 0) - 1;  // the row above the block that broke or cracked
-      if (r < 1 || !this.spanOf(bx, r) || !this.weak(bx, r + 1)) continue;
+  /** Watches block k (when it is rock that can hang): its structure gets measured by strainStep. */
+  watchAdd(k) {
+    const w = this.watch;
+    if (w.has(k) || !this.spanOf(k % BW, (k / BW) | 0)) return;
+    if (w.size >= WATCH_CAP) w.delete(w.values().next().value);
+    w.add(k);
+  }
+
+  /** Something changed at (bx, by): the rock above it and beside it may hang now. */
+  watchAround(bx, by) {
+    if (by > 0) this.watchAdd((by - 1) * BW + bx);
+    if (bx > 0) this.watchAdd(by * BW + bx - 1);
+    if (bx < BW - 1) this.watchAdd(by * BW + bx + 1);
+  }
+
+  /** Open for a fin's sides: air, liquid or a falling slab block. */
+  openAt(x, y) {
+    const id = this.block(x, y);
+    return id === AIR || isFluid(id) || this.loose.has(y * BW + x);
+  }
+
+  /** What block k belongs to: null (nothing hangs there), or a structure
+   *  { kind: CEILING, r, a, b, w, cap, over, cells } (a run of row r, columns a..b, over a gap) or
+   *  { kind: FIN, x0, x1, top, bot, cap, over, cells } (a 1-2 wide wall with open sides on rows top..bot).
+   *  over = demand / capacity: above 1 it strains. */
+  classify(k) {
+    const bx = k % BW, r = (k / BW) | 0;
+    let span = this.spanOf(bx, r);
+    if (!span) return null;
+    if (r + 1 < BH && this.weak(bx, r + 1)) {
+      // a ceiling run: rock of row r with nothing holding it up from below
       let a = bx, b = bx;
-      while (a > 1 && bx - a < 24 && this.spanOf(a - 1, r) && this.weak(a - 1, r + 1)) a--;
-      while (b < BW - 2 && b - bx < 24 && this.spanOf(b + 1, r) && this.weak(b + 1, r + 1)) b++;
-      const width = b - a + 1, span = this.spanOf(bx, r);
-      if (width <= span) continue;
-      // the middle of the span gives way (all of it if it is far too wide), at most 12 blocks at a time
-      const fall = Math.min(12, width >= span * 2 ? width : width - span + 2);
-      const c0 = Math.max(a, Math.min(b - fall + 1, Math.round((a + b) / 2 - fall / 2)));
-      this.caveSeq = (this.caveSeq + 1) & 255;
-      const flags = looseFlags(this.caveSeq, true); // nobody brought it down on purpose: a wild cave-in
-      for (let x = c0; x < c0 + fall; x++) {
-        this.loose.set(r * BW + x, flags); this.active.add(r * BW + x);
-        // a cracked block that was holding it up crumbles with it
-        if (r + 1 < BH && SPAN[this.block(x, r + 1)] && this.weak(x, r + 1)) { this.loose.set((r + 1) * BW + x, flags); this.active.add((r + 1) * BW + x); }
+      while (a > 1 && bx - a < RUN_MAX / 2 && this.spanOf(a - 1, r) && this.weak(a - 1, r + 1)) a--;
+      while (b < BW - 2 && b - a + 1 < RUN_MAX && this.spanOf(b + 1, r) && this.weak(b + 1, r + 1)) b++;
+      const cells = [];
+      let wet = false;
+      for (let x = a; x <= b; x++) {
+        cells.push(r * BW + x);
+        span = Math.min(span, this.spanOf(x, r));
+        if (!wet) for (const [dx, dy] of [[0, -1], [-1, 0], [1, 0], [0, 1]]) {
+          const id = this.block(x + dx, r + dy);
+          if (id === WATER || id === LAVA) { wet = true; break; }
+        }
       }
-      this.caveIns.push((c0 + fall / 2) * BLOCK, r * BLOCK + BLOCK / 2, fall);
-      // now and then the rock above lets go too: small chains, never the whole ceiling
-      if (rand() < 0.3) this.stress.add(r * BW + Math.round(c0 + fall / 2));
+      // an end hangs free when the block past it is open, falling or loose material; rock (or a find, a node, …) holds it
+      const free = (x) => { const id = this.block(x, r); return id === AIR || isFluid(id) || FALLS[id] || this.loose.has(r * BW + x) ? 1 : 0; };
+      const ends = free(a - 1) + free(b + 1);
+      let cap = ends === 0 ? span : ends === 1 ? Math.max(2, Math.ceil(span / 2)) : 1;
+      if (wet) cap = Math.max(1, cap - 1);
+      // the weight on it: rows of rock straight above its middle (at most 5)
+      const mid = (a + b) >> 1;
+      let o = 0;
+      while (o < 5 && r - o - 1 >= 0 && this.spanOf(mid, r - o - 1)) o++;
+      const w = b - a + 1;
+      return { kind: CEILING, r, a, b, w, cap, over: (w * (0.75 + 0.05 * o)) / cap, cells };
+    }
+    // a fin: a wall 1 or 2 blocks wide with open space on both sides, stacked over several rows
+    let x0 = -1, x1 = -1;
+    const oL = this.openAt(bx - 1, r), oR = this.openAt(bx + 1, r);
+    if (oL && oR) { x0 = x1 = bx; }
+    else if (oL && this.spanOf(bx + 1, r) && this.openAt(bx + 2, r)) { x0 = bx; x1 = bx + 1; }
+    else if (oR && this.spanOf(bx - 1, r) && this.openAt(bx - 2, r)) { x0 = bx - 1; x1 = bx; }
+    if (x0 < 1 || x1 > BW - 2) return null;
+    const rowOk = (y) => {
+      if (y < 0 || y >= BH || !this.openAt(x0 - 1, y) || !this.openAt(x1 + 1, y)) return false;
+      for (let x = x0; x <= x1; x++) if (!this.spanOf(x, y)) return false;
+      return true;
+    };
+    let top = r, bot = r;
+    while (bot - top + 1 < FIN_MAX && rowOk(top - 1)) top--;
+    while (bot - top + 1 < FIN_MAX && rowOk(bot + 1)) bot++;
+    const cells = [];
+    for (let y = top; y <= bot; y++) for (let x = x0; x <= x1; x++) { cells.push(y * BW + x); span = Math.min(span, this.spanOf(x, y)); }
+    const width = x1 - x0 + 1, h = bot - top + 1, cap = Math.round(1.5 * span * width);
+    return { kind: FIN, x0, x1, top, bot, h, cap, over: h / cap, cells };
+  }
+
+  /** Writes the renderer's strain code of block k (only when it changes, and only for blocks you have seen). */
+  setLevel(k, code) {
+    if (!this.seen[k]) code = 0;
+    if (this.strainLv[k] === code) return;
+    this.strainLv[k] = code;
+    this.markWear(((((k / BW) | 0) >> BPC_SHIFT) * CX) + ((k % BW) >> BPC_SHIFT));
+  }
+
+  /** Block k is no longer part of a strained structure. */
+  clearStrain(k) {
+    this.strain[k] = 0; this.creakAt[k] = 0; this.ctl.delete(k);
+    this.setLevel(k, 0);
+  }
+
+  /** A hit on block k while it groans: it strains a little more and is tagged controlled for a moment (so are the
+   *  groaning blocks next to it, in case this one breaks). */
+  tap(k) {
+    const S = STRAIN;
+    this.strain[k] = Math.min(S.FAIL, this.strain[k] + S.TAP);
+    for (const j of [k, k - 1, k + 1, k - BW, k + BW]) if (j >= 0 && j < BW * BH && this.strain[j] >= S.GROAN) this.ctl.set(j, S.CTL_TICKS);
+    this.watchAdd(k);
+  }
+
+  /** One 20 Hz step of cave-ins: measures up to `budget` watched structures (round-robin), fills or drains their
+   *  strain and brings down the ones that reach FAIL. mulFn(bx, by) gives the strain rate multiplier there
+   *  (depth, band, upgrades), or 0 to stop watching it. `rand` is not used (no randomness: replays stay exact). */
+  strainStep(rand, mulFn = () => 1, budget = 80, dt = 0.05) {
+    const S = STRAIN, tick = ++this.tick, st = this.strain;
+    for (const [k, t] of this.ctl) { if (t <= 1) this.ctl.delete(k); else this.ctl.set(k, t - 1); }
+    if (!this.watch.size) return;
+    const list = [];
+    for (const k of this.watch) { list.push(k); if (list.length >= budget) break; }
+    const warnTicks = Math.round(S.WARN / dt);
+    for (const k of list) {
+      if (!this.watch.delete(k)) continue;
+      if (this.stamp[k] === tick) continue; // measured this tick as part of another block's structure
+      const bx = k % BW, by = (k / BW) | 0, m = mulFn(bx, by);
+      const s0 = this.classify(k);
+      if (!s0 || m <= 0) {
+        // nothing hangs here (any more), or it is outside the bands being played: its strain goes
+        const cells = s0 ? s0.cells : [k];
+        for (const c of cells) {
+          if (!st[c]) continue;
+          this.clearStrain(c);
+          // its old structure mates get another look
+          if (!s0) for (const j of [c - 1, c + 1, c - BW, c + BW]) if (j >= 0 && j < BW * BH && st[j] > 0) this.watchAdd(j);
+        }
+        continue;
+      }
+      const fin = s0.kind === FIN, cells = s0.cells;
+      let v = 0, creak = 0, last = 0, ctl = false;
+      for (const c of cells) {
+        if (st[c] > v) v = st[c];
+        const ca = this.creakAt[c];
+        if (ca && (!creak || ca < creak)) creak = ca;
+        if (this.stamp[c] > last) last = this.stamp[c];
+        if (!ctl && this.ctl.has(c)) ctl = true;
+      }
+      // time since it was last measured (one tick for a structure that was not followed just before)
+      const v0 = v, el = (last && tick - last <= 20 ? tick - last : 1) * dt;
+      if (s0.over > 1) v += Math.min(S.CAP_RATE, (S.BASE + S.SLOPE * (s0.over - 1)) * m) * el;
+      else if (v < S.CREAK) v = Math.max(0, v - S.DECAY * el);
+      v = Math.min(S.FAIL, v);
+      if (v >= S.CREAK && !creak) creak = tick;
+      // the warning floor: nothing caves in on its own sooner than WARN seconds after it first creaked
+      if (v >= S.FAIL && !ctl && tick - creak < warnTicks) v = S.SHOCK_CAP;
+      const lv = v >= S.CRIT ? 3 : v >= S.GROAN ? 2 : v >= S.CREAK ? 1 : 0, lv0 = v0 >= S.CRIT ? 3 : v0 >= S.GROAN ? 2 : v0 >= S.CREAK ? 1 : 0;
+      const code = lv ? lv | (fin ? 16 : 0) : 0;
+      for (const c of cells) {
+        st[c] = v; this.stamp[c] = tick; this.creakAt[c] = v >= S.CREAK ? creak : 0;
+        this.setLevel(c, code);
+      }
+      if (lv > lv0 && lv <= 2) {
+        const cx = fin ? (s0.x0 + s0.x1 + 1) / 2 : (s0.a + s0.b + 1) / 2, cy = fin ? s0.top : s0.r;
+        let seen = 0;
+        for (const c of cells) if (this.seen[c]) { seen = 1; break; }
+        this.creaks.push(cx * BLOCK, cy * BLOCK + BLOCK / 2, lv, seen, fin ? 1 : 0);
+      }
+      if (v >= S.FAIL) { this.fail(s0, !ctl, (tick - creak) * dt); continue; }
+      // still something to follow: it is straining, or easing off below CREAK (creaked rock that holds stays as it is)
+      if (s0.over > 1 || (v > 0 && v < S.CREAK)) this.watch.add(k);
+    }
+  }
+
+  /** Adds `amt` strain (at most SHOCK_CAP) to block k and watches it: kept only if it is part of a structure. */
+  loadShift(k, amt) {
+    if (!this.spanOf(k % BW, (k / BW) | 0)) return;
+    this.strain[k] = Math.min(STRAIN.SHOCK_CAP, this.strain[k] + amt);
+    this.watchAdd(k);
+  }
+
+  /** A structure gives way. A ceiling drops a slab (controlled: as wide as it must, one row thick; wild: wider and
+   *  2-3 rows thick), a fin shatters into rubble above its base. The rock around takes on the load. */
+  fail(s0, wild, warn = 0) {
+    const id = (this.caveSeq = (this.caveSeq + 1) & 255), cells = [], shift = wild ? 80 : 40;
+    if (s0.kind === CEILING) {
+      const { a, b, r, w, cap, over } = s0;
+      const F = Math.max(1, Math.min(16, w, over >= 2 ? w : w - cap + 2));
+      const fw = wild ? Math.min(20, w, F + 2) : F, T = wild ? (over >= 2 ? 3 : 2) : 1;
+      const c0 = Math.max(a, Math.min(b - fw + 1, Math.round((a + b) / 2 - fw / 2)));
+      const flags = looseFlags(id, wild, !wild);
+      const loosen = (x, y) => {
+        const k = y * BW + x;
+        cells.push(this.block(x, y), y);
+        this.loose.set(k, flags); this.active.add(k); this.clearStrain(k);
+      };
+      const above = [];
+      for (let x = c0; x < c0 + fw; x++) {
+        let top = r;
+        loosen(x, r);
+        for (let t = 1; t < T && r - t >= 1 && this.spanOf(x, r - t); t++) { top = r - t; loosen(x, top); }
+        // a badly cracked block that was holding it up crumbles with it
+        if (r + 1 < BH && SPAN[this.block(x, r + 1)] && !this.loose.has((r + 1) * BW + x) && this.weak(x, r + 1)) loosen(x, r + 1);
+        if (top > 0) above.push((top - 1) * BW + x);
+      }
+      // the rest of the run no longer carries the slab: it starts over, and the blocks it rests on take the load
+      for (let x = a; x <= b; x++) if (x < c0 || x >= c0 + fw) this.clearStrain(r * BW + x);
+      for (const x of [c0 - 1, c0 + fw]) for (let y = r; y <= r + 2 && y < BH; y++) this.loadShift(y * BW + x, shift);
+      for (const k of above) this.loadShift(k, shift);
+      this.drops.push({ x: (c0 + fw / 2) * BLOCK, y: r * BLOCK + BLOCK / 2, n: cells.length / 2, wild, fin: false, id, cells, warn });
+    } else {
+      // a fin keeps its base (as tall as it can stand) and shatters above it into rubble that spills into both
+      // shafts: a 2-wide fin's halves to their own sides, a 1-wide fin's rows to alternate sides (where that is air)
+      const { x0, x1, top, bot, cap } = s0, cut = Math.max(top, bot - Math.max(2, Math.floor(cap)));
+      for (let y = top; y <= cut; y++) for (let x = x0; x <= x1; x++) {
+        const host = this.block(x, y), rid = RUBBLE_OF[host] || RUBBLE;
+        cells.push(host, y);
+        this.clearStrain(y * BW + x);
+        const side = x1 > x0 ? (x === x0 ? -1 : 1) : (y - top + id) & 1 ? 1 : -1;
+        let tx = x;
+        if (this.block(x + side, y) === AIR && !this.loose.has(y * BW + x + side)) { tx = x + side; this.setBlock(x, y, AIR, 0); }
+        this.setBlock(tx, y, rid, Math.max(1, Math.round(blockHp(rid, y * BLOCK + BLOCK / 2) * (wild ? 1 : 0.6))));
+      }
+      for (let y = top; y <= cut; y++) for (let x = x0 - 1; x <= x1 + 1; x++) { this.wake(x, y); this.watchAround(x, y); }
+      for (let y = cut + 1; y <= bot; y++) for (let x = x0; x <= x1; x++) this.clearStrain(y * BW + x);
+      for (let x = x0; x <= x1; x++) {
+        if (cut + 1 <= bot) this.loadShift((cut + 1) * BW + x, shift);
+        if (top > 0) this.watchAdd((top - 1) * BW + x); // what the fin held up, if anything
+      }
+      this.drops.push({ x: ((x0 + x1 + 1) / 2) * BLOCK, y: top * BLOCK + BLOCK / 2, n: cells.length / 2, wild, fin: true, id, cells, warn });
     }
   }
 
@@ -117,6 +320,7 @@ export class Field {
     if (!hit) return false;
     this.setBlock(bx, by, STONE, blockHp(STONE, by * BLOCK + BLOCK / 2));
     this.wake(bx, by);
+    this.watchAdd(by * BW + bx); // the new rock is ordinary rock: it can hang too
     this.steam.push(bx * BLOCK + BLOCK / 2, by * BLOCK + BLOCK / 2);
     return true;
   }
@@ -188,7 +392,14 @@ export class Field {
           if (!this.mat[ci]) { this.seenWait.push(i); continue; }
           this.markDirty(ci);
           const id = this.block(x, y);
-          if (id === AIR || isFluid(id)) q.push(x, y);
+          if (id === AIR || isFluid(id)) {
+            q.push(x, y);
+            // a cave you broke into: its roof and walls get measured from now on ("you woke the cavern")
+            if (y > 0) this.watchAdd(i - BW);
+            if (y + 1 < BH) this.watchAdd(i + BW);
+            if (x > 0) this.watchAdd(i - 1);
+            if (x + 1 < BW) this.watchAdd(i + 1);
+          }
         }
       }
     }
@@ -273,7 +484,7 @@ export class Field {
           this.loose.delete(k); this.loose.set(k + BW, (slab & 1023) | (Math.min(63, looseFell(slab) + 1) << LOOSE_FELL));
           this.active.add(k + BW);
           this.moved++; this.wake(bx, by);
-          this.stress.add(k); // what was resting on it may hang now
+          this.watchAround(bx, by); // what was resting on it may hang now
         } else if (this.loose.has(k + BW)) this.active.add(k); // the slab under it is still falling: wait for it
         else { this.loose.delete(k); this.land(bx, by, slab); this.wake(bx, by); }
         continue;
@@ -342,6 +553,7 @@ export class Field {
       this.moved++;
       this.active.add(ty * BW + tx);
       this.wake(bx, by);
+      this.watchAround(bx, by); // sand or water that drained away no longer holds up the rock above or beside it
       if (isFluid(id) && by > 0) {
         // the cell it left may be a new drop for surface liquid further along the row above
         for (let x = Math.max(1, bx - FLOW_LOOK), x1 = Math.min(BW - 2, bx + FLOW_LOOK), k1 = (by - 1) * BW; x <= x1; x++) {
@@ -418,13 +630,14 @@ export class Field {
       return 0;
     }
     const h = this.hp[ci], wr = this.wear[ci];
+    if (this.strain[by * BW + bx] >= STRAIN.GROAN) this.tap(by * BW + bx); // hit while it groans: a controlled demolition
     const left = h[bi] - dmg;
     this.touched[ci] = 1;
     this.markWear(ci);
     if (left > 0) {
       h[bi] = left;
       const w = 255 - Math.floor((255 * left) / blockHp(id, y0 + BLOCK / 2));
-      if (w >= 155 && wr[bi] < 155 && SPAN[id]) this.stress.add(by * BW + bx); // badly cracked: can it still hold up the rock above?
+      if (w >= 155 && wr[bi] < 155 && SPAN[id]) this.watchAround(bx, by); // badly cracked: can it still hold up the rock above?
       if (w > wr[bi]) wr[bi] = w;
       const fl = this.flash[ci];
       if (fl[bi] === 0) this.flashList.push(ci * 256 + bi);
@@ -443,7 +656,9 @@ export class Field {
     this.touched[ci] = 1;
     this.markDirty(ci); this.markWear(ci);
     this.hp[ci][bi] = 0; this.wear[ci][bi] = 0; this.flash[ci][bi] = 0;
-    this.loose.delete(by * BW + bx); // a falling slab block broken in mid-air: nothing is left to land
+    const k = by * BW + bx;
+    this.loose.delete(k); // a falling slab block broken in mid-air: nothing is left to land
+    this.strain[k] = 0; this.creakAt[k] = 0; this.strainLv[k] = 0; this.ctl.delete(k); // nothing left to strain
     const yEnd = Math.min(BLOCK, H - y0);
     for (let y = 0; y < yEnd; y++) m.fill(AIR, ((ly + y) << SHIFT) | lx, (((ly + y) << SHIFT) | lx) + BLOCK);
     this.mined++;
@@ -457,16 +672,16 @@ export class Field {
     if (id === CORE && y0 + BLOCK >= H && !this.coreReached) this.coreReached = { x: cx, y: cy }; // the center of the Earth
     this.wake(bx, by);
     this.reveal(bx, by);
-    if (!this.noStress) this.stress.add(by * BW + bx);
+    if (!this.noWatch) this.watchAround(bx, by);
     return id;
   }
 
   /** Opens a sealed floor: every SEAL block of block row `row` breaks. */
   openSeal(row, quiet = false) {
     const mined = this.mined, ev = this.eventCount;
-    this.noStress = true; // a seal opening is not a cave-in
+    this.noWatch = true; // a seal opening is not a cave-in
     for (let bx = 0; bx < BW; bx++) if (this.block(bx, row) === SEAL) this.breakBlock(bx, row, SEAL);
-    this.noStress = false;
+    this.noWatch = false;
     if (quiet) { this.mined = mined; this.eventCount = ev; } // restoring a save: no rocks counted, no effects
   }
 
@@ -528,7 +743,7 @@ export class Field {
     }
   }
 
-  clearEvents() { this.eventCount = 0; this.blastLog.length = 0; this.caveIns.length = 0; this.landed.length = 0; this.steam.length = 0; }
+  clearEvents() { this.eventCount = 0; this.blastLog.length = 0; this.drops.length = 0; this.creaks.length = 0; this.landed.length = 0; this.steam.length = 0; }
 }
 
 export { CS };

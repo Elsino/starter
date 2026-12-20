@@ -68,9 +68,19 @@ for (let id = 0; id < 256; id++) if (isRubble(id)) FALLS[id] = 1;
 export const RUBBLE_OF = new Uint8Array(256);
 RUBBLE_OF[GRASS] = RUBBLE; RUBBLE_OF[TOPSOIL] = RUBBLE; RUBBLE_OF[CLAY] = CLAY_RUBBLE;
 RUBBLE_OF[STONE] = STONE_RUBBLE; RUBBLE_OF[DEEP] = DEEP_RUBBLE; RUBBLE_OF[MAGMA] = MAGMA_RUBBLE;
-/** Cave-ins: the widest gap (in blocks) a ceiling of this rock spans before it falls in. 0 = never falls. */
+/** Cave-ins: how many blocks of gap a ceiling of this rock spans while held at both ends (a fin of it stands
+ *  about 1.5x this tall). 0 = never falls: ores, finds, nodes, seals, gates and bedrock are supports. */
 export const SPAN = new Uint8Array(256);
-SPAN[GRASS] = 3; SPAN[TOPSOIL] = 3; SPAN[CLAY] = 4; SPAN[STONE] = 5; SPAN[DEEP] = 6; SPAN[MAGMA] = 5;
+SPAN[GRASS] = 2; SPAN[TOPSOIL] = 2; SPAN[CLAY] = 3; SPAN[STONE] = 4; SPAN[DEEP] = 5; SPAN[MAGMA] = 4;
+/** Strain (0..255 per block) of rock that hangs over more than it can hold. It CREAKs at 90, GROANs at 170, is
+ *  CRITical at 220 and fails at 255. Rates are per second: it grows BASE + SLOPE x (overload - 1), at most
+ *  CAP_RATE (so CREAK to FAIL takes at least 2.75 s), and decays DECAY a second below CREAK (rock that has creaked
+ *  does not heal). A hit on groaning rock adds TAP and tags it controlled for CTL_TICKS (20 Hz ticks). Shocks stop
+ *  at SHOCK_CAP: they ripen a ceiling but never bring it down. */
+export const STRAIN = {
+  CREAK: 90, GROAN: 170, CRIT: 220, FAIL: 255, CAP_RATE: 60, BASE: 10, SLOPE: 35, DECAY: 25, PROP_DECAY: 40,
+  SHOCK_CAP: 254, TAP: 25, CTL_TICKS: 30, WARN: 2.75,
+};
 /** 1 for anything a ball bounces off or a block can rest on. */
 export const SOLID = new Uint8Array(256).fill(1); SOLID[AIR] = 0; SOLID[WATER] = 0; SOLID[LAVA] = 0;
 

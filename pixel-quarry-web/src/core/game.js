@@ -6,7 +6,7 @@ import { Generator } from './generator.js';
 import { Balls, BALL, BOMB, DRILL, BOMBLET, MAGNET, SPLIT } from './balls.js';
 import { Economy, WEAPONS } from './economy.js';
 import {
-  AIR, BEDROCK, CHEST, CRYSTAL, FOSSIL, GATES, GATE, SEAL, NODE, FLOORS, floorQuota, NODES_NEEDED, SEAL_POOL_MUL, BAND_BONUS, HARDNESS, gateAtRow, STONE, DEEP, MAGMA, SOLID, LAVA, isOre, isFluid, blockHp, depthValue, kmAt, layerAt,
+  AIR, BEDROCK, CHEST, CRYSTAL, FOSSIL, GATES, GATE, SEAL, NODE, FLOORS, floorQuota, bandOfRow, NODES_NEEDED, SEAL_POOL_MUL, BAND_BONUS, HARDNESS, gateAtRow, STONE, DEEP, MAGMA, SOLID, LAVA, isOre, isFluid, blockHp, depthValue, kmAt, layerAt,
 } from './materials.js';
 import { RELICS, relicLayer } from './progress.js';
 
@@ -52,7 +52,7 @@ export class Game {
     this.lastEarned = 0;
     this.bonus = 0;        // coins from bonuses: goals, chests, critters, relics, gates, combos
     this.hasRelic = () => false; // the interface tells the game which relics are already in the museum
-    this.stats = { ore: 0, oreKinds: {}, chests: 0, crystals: 0, relics: 0, critters: 0, gates: 0, bestCombo: 0, runCombo: 0, quakes: 0, flowed: 0, goals: 0, uses: {}, layers: {} };
+    this.stats = { ore: 0, oreKinds: {}, chests: 0, crystals: 0, relics: 0, critters: 0, gates: 0, bestCombo: 0, runCombo: 0, quakes: 0, flowed: 0, goals: 0, uses: {}, layers: {}, caveIns: { wild: 0, controlled: 0, fin: 0, ceiling: 0 }, demolition: 0 };
     this.goals = [];
     for (let i = 0; i < 3; i++) this.addGoal();
     // floors: each band of rock is sealed underneath until most of it has been dug out
@@ -65,6 +65,15 @@ export class Game {
     this.nodes = this.gen.nodes; // stability nodes, per floor: [{ bx, by }]
     this.seals = [];       // armed seals by floor index: { hp, max, wear } (a seal floor arms once its needs are met)
     this.cannons = [];     // launchers the player placed: { x, y, w (weapon), t (seconds to the next shot) }
+    // cave-ins: how fast rock strains at (bx, by). Only the band being dug (and, at half speed, the one above it)
+    // is measured; deeper rock strains faster; rock bolts slow it. 0 = not measured
+    this.rowBand = Uint8Array.from({ length: BH }, (_, by) => bandOfRow(by));
+    this.strainMul = (bx, by) => {
+      const band = this.rowBand[by], k = this.floor, near = band === k ? 1 : band === k - 1 ? 0.5 : 0;
+      if (!near) return 0;
+      const stab = 1; // band stability S_k (tremors, a later step): 1 = steady
+      return near * (1 + 0.5 * by / BH) * (1 + (1 - stab)) * (1 - 0.06 * Math.min(8, this.eco.level.bolts || 0));
+    };
   }
 
   /** Places a cannon at (x, y) firing `weapon`, or removes the one already there.
@@ -606,12 +615,8 @@ export class Game {
     if (this.settleAcc >= 0.05) {
       this.settleAcc = 0;
       const m0 = f.moved;
-      f.collapse(this.rand);
-      for (let i = 0; i < f.caveIns.length; i += 3) {
-        this.notices.push({ type: 'cavein', x: f.caveIns[i], y: f.caveIns[i + 1], n: f.caveIns[i + 2] });
-        this.stats.caveIns = (this.stats.caveIns || 0) + 1;
-      }
-      f.caveIns.length = 0;
+      f.strainStep(this.rand, this.strainMul, 80);
+      this.caveIns();
       f.settle();
       if (f.landed.length) { this.notices.push({ type: 'rubble', pts: f.landed.slice(0, 24) }); f.landed.length = 0; }
       if (f.steam.length) { this.notices.push({ type: 'steam', pts: f.steam.slice(0, 30) }); this.stats.steam = (this.stats.steam || 0) + f.steam.length / 2; f.steam.length = 0; }
@@ -701,6 +706,31 @@ export class Game {
     if (this.notices.length > 60) this.notices.splice(0, this.notices.length - 60);
   }
 
+  /** Structures that failed (f.drops) and rock that began to creak (f.creaks) become notices. A controlled drop
+   *  (brought down by a hit while it groaned) pays a Demolition bonus on the rock that fell and counts toward the
+   *  combo; a wild one pays nothing. */
+  caveIns() {
+    const f = this.field, eco = this.eco, st = (this.stats.caveIns ||= { wild: 0, controlled: 0, fin: 0, ceiling: 0 });
+    for (const d of f.drops) {
+      st[d.wild ? 'wild' : 'controlled']++; st[d.fin ? 'fin' : 'ceiling']++;
+      let amount = 0;
+      if (!d.wild) {
+        let sum = 0;
+        for (let i = 0; i < d.cells.length; i += 2) sum += eco.blockValue(d.cells[i], d.cells[i + 1] * BLOCK + BLOCK / 2);
+        amount = Math.round((0.3 + 0.1 * Math.min(5, eco.level.demolition || 0)) * sum);
+        if (amount > 0) { this.payBonus(amount); this.stats.demolition = (this.stats.demolition || 0) + amount; }
+        this.combo += d.n; this.comboTimer = 1.5;
+        this.stats.bestCombo = Math.max(this.stats.bestCombo, this.combo);
+        this.stats.runCombo = Math.max(this.stats.runCombo || 0, this.combo);
+      }
+      this.notices.push({ type: 'cavein', x: d.x, y: d.y, n: d.n, wild: d.wild, kind: d.fin ? 'fin' : 'ceiling', amount, id: d.id });
+    }
+    f.drops.length = 0;
+    const c = f.creaks;
+    for (let i = 0, n = 0; i < c.length && n < 6; i += 5, n++) this.notices.push({ type: 'creak', x: c[i], y: c[i + 1], level: c[i + 2], seen: !!c[i + 3], fin: !!c[i + 4] });
+    c.length = 0;
+  }
+
   /** Everything needed to restore this run. Untouched chunks are rebuilt from the seed. */
   snapshot() {
     const f = this.field, chunks = [];
@@ -709,8 +739,16 @@ export class Game {
     }
     return {
       version: 3, seed: this.seed, time: this.time, wonAt: this.wonAt, eco: this.eco.toJSON(), mined: f.mined, deepest: f.deepest, weapon: this.weapon,
-      floor: this.floor, cannons: this.cannons.map((c) => ({ x: c.x, y: c.y, w: c.w })), gates: this.gates.map((g) => g.hp), seals: this.sealsSave(), stats: this.stats, goals: this.goals, income: this.income, income5: this.income5, bonus: this.bonus, active: [...f.active], loose: [...f.loose], caveSeq: f.caveSeq, chunks, seen: this.seenRuns(),
+      floor: this.floor, cannons: this.cannons.map((c) => ({ x: c.x, y: c.y, w: c.w })), gates: this.gates.map((g) => g.hp), seals: this.sealsSave(), stats: this.stats, goals: this.goals, income: this.income, income5: this.income5, bonus: this.bonus, active: [...f.active], loose: [...f.loose], caveSeq: f.caveSeq,
+      strain: this.strainSave(), watch: [...f.watch], chunks, seen: this.seenRuns(),
     };
+  }
+
+  /** Strained blocks for the save: [block index, strain] pairs. */
+  strainSave() {
+    const st = this.field.strain, out = [];
+    for (let k = 0; k < st.length; k++) if (st[k] > 0) out.push([k, Math.round(st[k] * 10) / 10]);
+    return out;
   }
 
   /** Armed seals for the save: { floor index: health left }. */
@@ -733,6 +771,9 @@ export class Game {
     if (Array.isArray(save.gates)) save.gates.forEach((hp, i) => { if (this.gates[i] && typeof hp === 'number') this.gates[i].hp = Math.min(hp, this.gates[i].max); });
     this.gates.forEach((g) => { g.wear = -1; }); // cracks are redrawn on the next hit
     if (save.stats) this.stats = { ...this.stats, ...save.stats };
+    // a save from before strain counted only its (wild) cave-ins
+    const ci = this.stats.caveIns;
+    if (!ci || typeof ci !== 'object') { const n = Number.isFinite(ci) ? ci : 0; this.stats.caveIns = { wild: n, controlled: 0, fin: 0, ceiling: n }; }
     if (Array.isArray(save.goals) && save.goals.length) this.goals = save.goals.slice(0, 3);
     this.income = save.income || 0;
     this.income5 = save.income5 ?? this.income;
@@ -760,6 +801,14 @@ export class Game {
       if (!this.field.touched[(y >> 4) * CX + (x >> 4)]) continue;
       this.field.loose.set(k, v & 0xffff); this.field.active.add(k);
     }
+    // strained rock and the structures being watched (older saves have none: every structure starts at 0)
+    const okK = (k) => Number.isInteger(k) && k >= 0 && k < BW * BH;
+    if (Array.isArray(save.strain)) for (const e of save.strain) {
+      if (!Array.isArray(e) || !okK(e[0]) || !Number.isFinite(e[1]) || e[1] <= 0) continue;
+      this.field.strain[e[0]] = Math.min(255, e[1]);
+      if (this.field.watch.size < 4000) this.field.watch.add(e[0]); // measured again (and shown) on the next steps
+    }
+    if (Array.isArray(save.watch)) for (const k of save.watch) if (okK(k) && this.field.watch.size < 4000) this.field.watch.add(k);
     // an armed seal comes back with the health it had (a save from before seals could be broken arms on the next
     // floor check if its floor is ready, at full health)
     const sk = this.floor, sealHp = save.seals && save.seals[sk];
