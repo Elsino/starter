@@ -102,7 +102,7 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
 - Effects: crack stages, block bursts, impact flashes and dust, critical-hit stars, drill sparks,
   glowing laser beams, chest and crystal bursts, a violet frenzy glow
 - **TNT blocks** (red, striped) blow round craters and can chain
-- 29 upgrades, free ball when broke; the balance bot (with weapons, clearing floor by floor) reaches the core
+- 54 upgrades, free ball when broke; the balance bot (with weapons, clearing floor by floor) reaches the core
   in about an hour
 - Midnight-glass HUD: just two pills at the top (a coin and your coins, a ball and balls in play; an
   hourglass shows when every ball is out, a small timer when you are out of coins), an icon toolbar and a
