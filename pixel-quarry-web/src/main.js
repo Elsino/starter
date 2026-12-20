@@ -1,19 +1,25 @@
 // Boot: wires the game, the three.js view, the HTML interface and input together.
 import { DT, W, HOLD_RATE } from './config.js';
 import { Game } from './core/game.js';
-import { View } from './render/view.js';
+import { View, MAX_ZOOM } from './render/view.js';
 import { Hud } from './ui/hud.js';
-import { startAudio, frameSounds, buySound, setMuted, isMuted } from './audio/sfx.js';
+import { startAudio, frameSounds, buySound, boomSound, setMuted, isMuted } from './audio/sfx.js';
+import { saveGame, loadGame, deleteSave, within } from './save/save.js';
 import { isOre, GOLD } from './core/materials.js';
+import { fmt } from './ui/format.js';
 
-function start(saved = {}) {
+async function start(hotData = {}) {
   const canvas = document.getElementById('game');
   const stage = document.getElementById('stage');
-  const game = new Game(saved.seed || 20261220);
-  game.eco.load(saved.eco);
+  // A saved run in this browser wins; otherwise fall back to what the page kept across an update.
+  const save = hotData.fresh ? null : await within(2500, loadGame());
+  const saved = save ? { zoom: hotData.zoom, camY: hotData.camY } : hotData;
+  const game = new Game((save && save.seed) || saved.seed || 20261220);
+  if (save) game.restore(save); else game.eco.load(saved.eco);
   game.generate(120, 0); // the first rows before the first frame
 
   const view = new View(canvas, game);
+  window.pq = { game, view }; // handy in the browser console: pq.game.eco.coins = 1e6
   const hud = new Hud(game, view, (id) => { if (game.eco.buy(id)) buySound(); });
 
   const fit = () => {
@@ -23,24 +29,56 @@ function start(saved = {}) {
   fit();
   new ResizeObserver(fit).observe(stage);
   view.zoom = saved.zoom || view.startZoom();
-  view.camY = saved.camY ?? (170 + (view.h * 0.12) / view.zoom); // surface a bit above the middle, clear of the top bar
+  // start with sea level just below the top bar, whatever the screen size
+  const barBottom0 = document.getElementById('bar').getBoundingClientRect().bottom - canvas.getBoundingClientRect().top;
+  view.camY = saved.camY ?? (150 - (barBottom0 + 90 - view.h / 2) / view.zoom);
   view.camX = W / 2;
   view.clampCamera();
 
-  window.claude?.hot?.snapshot(() => ({ seed: game.seed, eco: game.eco.toJSON(), zoom: view.zoom, camY: view.camY }));
+  let fresh = false;
+  window.claude?.hot?.snapshot(() => (fresh ? { fresh: true } : { seed: game.seed, eco: game.eco.toJSON(), zoom: view.zoom, camY: view.camY }));
+
+  // ── saving ─────────────────────────────────────────────────────────────
+  const savedEl = document.getElementById('saved');
+  let saving = false;
+  const doSave = async (show) => {
+    if (saving || fresh || game.eco.balls === 0) return;
+    saving = true;
+    try { await saveGame(game); if (show) { savedEl.textContent = 'Saved'; savedEl.hidden = false; setTimeout(() => { savedEl.hidden = true; }, 1400); } }
+    catch { savedEl.textContent = 'Saving is not available in this browser'; savedEl.hidden = false; }
+    saving = false;
+  };
+  setInterval(() => doSave(false), 20000);
+  addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') doSave(false); });
+  addEventListener('pagehide', () => doSave(false));
+  addEventListener('keydown', (e) => { if (e.code === 'F5' && !e.ctrlKey) { e.preventDefault(); doSave(true); } });
+  document.getElementById('saveBtn').addEventListener('click', () => doSave(true));
+  const newBtn = document.getElementById('newBtn');
+  let armed = 0;
+  newBtn.addEventListener('click', async () => {
+    if (Date.now() - armed > 3000) { armed = Date.now(); newBtn.textContent = 'Tap again to restart'; setTimeout(() => { newBtn.textContent = 'New game'; }, 3000); return; }
+    fresh = true;
+    await within(2000, deleteSave());
+    location.reload();
+  });
+  if (save) {
+    document.getElementById('startBtn').textContent = 'Continue digging';
+    document.getElementById('lead').textContent = `Welcome back: ${new Intl.NumberFormat('en').format(save.mined)} pixels mined so far.`;
+  }
 
   // ── input ──────────────────────────────────────────────────────────────
   const pointers = new Map();
   let dropping = null; // { x } in screen space while the drop button is held
-  let dropAcc = 0, pan = null, pinch = null, hover = null;
+  let dropAcc = 0, pan = null, pinch = null, hover = null, lensAt = null;
   const local = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('pointerdown', (e) => {
     canvas.setPointerCapture(e.pointerId);
     const [x, y] = local(e);
+    if (e.pointerType === 'mouse') hover = { x, y }; else lensAt = { x, y };
     pointers.set(e.pointerId, { x, y });
-    if (e.pointerType === 'mouse' && e.button !== 0) { pan = { x, y, camX: view.camX, camY: view.camY }; return; }
+    if (e.pointerType === 'mouse' && (e.button !== 0 || keys.has('Space'))) { pan = { x, y, camX: view.camX, camY: view.camY }; return; }
     if (pointers.size === 2) { // second finger: switch from dropping to pan + pinch
       dropping = null;
       const [a, b] = [...pointers.values()];
@@ -51,7 +89,8 @@ function start(saved = {}) {
   });
   canvas.addEventListener('pointermove', (e) => {
     const [x, y] = local(e);
-    if (!pointers.has(e.pointerId)) { if (!dropping && e.pointerType === 'mouse') hover = { x, y }; return; }
+    if (e.pointerType === 'mouse') hover = { x, y };
+    if (!pointers.has(e.pointerId)) return;
     pointers.set(e.pointerId, { x, y });
     if (pan) { view.camX = pan.camX - (x - pan.x) / view.zoom; view.camY = pan.camY - (y - pan.y) / view.zoom; view.clampCamera(); }
     else if (pinch && pointers.size >= 2) {
@@ -61,7 +100,7 @@ function start(saved = {}) {
       view.setZoom(pinch.zoom * (d / pinch.d), pinch.mx, pinch.my);
       view.camX -= (mx - pinch.mx) / view.zoom; view.camY -= (my - pinch.my) / view.zoom;
       view.clampCamera();
-    } else if (dropping) { dropping.x = x; dropping.y = y; }
+    } else if (dropping) { dropping.x = x; dropping.y = y; if (e.pointerType !== 'mouse') lensAt = { x, y }; }
   });
   const up = (e) => {
     pointers.delete(e.pointerId);
@@ -74,14 +113,18 @@ function start(saved = {}) {
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     const [x, y] = local(e);
-    if (e.ctrlKey || e.metaKey) view.setZoom(view.zoom * Math.exp(-e.deltaY * 0.0025), x, y);
-    else { view.camY += (e.deltaY * (e.deltaMode === 1 ? 30 : 1)) / view.zoom; view.camX += e.deltaX / view.zoom; view.clampCamera(); }
+    const dy = e.deltaY * (e.deltaMode === 1 ? 30 : 1);
+    if (e.shiftKey) { view.camY += dy / view.zoom; view.clampCamera(); return; }      // scroll
+    if (Math.abs(e.deltaX) > Math.abs(dy)) { view.camX += e.deltaX / view.zoom; view.clampCamera(); return; } // trackpad sideways
+    view.setZoom(view.zoom * Math.exp(-dy * 0.0022), x, y);                            // zoom where you point
   }, { passive: false });
 
   const keys = new Set();
   addEventListener('keydown', (e) => {
     if (e.target.closest?.('input, textarea')) return;
     keys.add(e.code);
+    if (e.code === 'Space') e.preventDefault();
+    if (e.code === 'KeyZ') toggleLens();
     if (e.code === 'Equal' || e.code === 'NumpadAdd') view.setZoom(view.zoom * 1.25);
     if (e.code === 'Minus' || e.code === 'NumpadSubtract') view.setZoom(view.zoom / 1.25);
     if (e.code === 'KeyF') { view.zoom = view.fitWidth(); view.clampCamera(); }
@@ -92,14 +135,53 @@ function start(saved = {}) {
   addEventListener('blur', () => { keys.clear(); dropping = null; pointers.clear(); pan = null; });
 
   const muteBtn = document.getElementById('mute');
-  const toggleMute = () => { setMuted(!isMuted()); muteBtn.textContent = isMuted() ? 'Sound off' : 'Sound on'; muteBtn.setAttribute('aria-pressed', String(isMuted())); };
+  const toggleMute = () => { setMuted(!isMuted()); muteBtn.textContent = isMuted() ? 'Muted' : 'Sound'; muteBtn.setAttribute('aria-pressed', String(isMuted())); };
   muteBtn.addEventListener('click', toggleMute);
   document.getElementById('fitBtn').addEventListener('click', () => { view.zoom = view.fitWidth(); view.clampCamera(); });
   document.getElementById('zoomIn').addEventListener('click', () => view.setZoom(view.zoom * 1.4));
   document.getElementById('zoomOut').addEventListener('click', () => view.setZoom(view.zoom / 1.4));
 
+  const lensEl = document.getElementById('lens'), lensBtn = document.getElementById('lensBtn'), lensZoomEl = document.getElementById('lensZoom');
+  let lensOn = false;
+  const toggleLens = () => { lensOn = !lensOn; lensBtn.setAttribute('aria-pressed', String(lensOn)); if (!lensOn) { lensEl.hidden = true; view.lens = null; } };
+  lensBtn.addEventListener('click', toggleLens);
+  const updateLens = () => {
+    const p = dropping || hover || lensAt;
+    if (!lensOn || !p) { lensEl.hidden = true; view.lens = null; return; }
+    const size = Math.round(Math.min(300, Math.max(160, Math.min(view.w, view.h) * 0.34)));
+    const zoom = Math.min(16, Math.max(5, view.zoom * 4));
+    const barBottom = document.getElementById('bar').getBoundingClientRect().bottom - canvas.getBoundingClientRect().top + 6;
+    const sx = Math.min(view.w - size / 2, Math.max(size / 2 + 80, p.x));
+    const sy = Math.min(view.h - size / 2, Math.max(size / 2 + barBottom, p.y));
+    view.lens = { sx, sy, size, zoom, px: p.x, py: p.y }; // the frame may move; it always magnifies the pointer
+    lensEl.hidden = false;
+    lensEl.style.width = lensEl.style.height = size + 'px';
+    lensEl.style.transform = `translate(${sx - size / 2}px, ${sy - size / 2}px)`;
+    lensZoomEl.textContent = `×${zoom.toFixed(zoom < 10 ? 1 : 0)}`;
+  };
+
   const panel = document.getElementById('panel');
   document.getElementById('shopToggle').addEventListener('click', () => panel.classList.toggle('open'));
+
+  // ── reaching the center of the Earth ───────────────────────────────────
+  let winShown = !!(save && save.wonAt); // already seen in an earlier session
+  const winEl = document.getElementById('win');
+  const showWin = () => {
+    winShown = true;
+    const t = game.wonAt, mins = Math.floor(t / 60), hrs = Math.floor(mins / 60);
+    const stats = [
+      [hrs ? `${hrs} h ${mins % 60} min` : `${mins} min`, 'Time to the center'],
+      [fmt(game.field.mined), 'Pixels mined'],
+      [fmt(game.eco.balls), 'Balls dropped'],
+      [fmt(game.eco.earned), 'Coins earned'],
+    ];
+    const box = document.getElementById('winStats');
+    box.innerHTML = '';
+    for (const [v, l] of stats) { const d = document.createElement('div'), b = document.createElement('b'), sp = document.createElement('span'); b.textContent = v; sp.textContent = l; d.append(b, sp); box.append(d); }
+    winEl.hidden = false;
+    doSave(false);
+  };
+  document.getElementById('keepBtn').addEventListener('click', () => { winEl.hidden = true; });
 
   // ── main loop ──────────────────────────────────────────────────────────
   let running = false, acc = 0, last = performance.now();
@@ -138,9 +220,12 @@ function start(saved = {}) {
     for (let e = 0; e < f.eventCount; e++) { const id = f.events[e * 3 + 2]; if (isOre(id) && id > ore) ore = id; }
     if (running) frameSounds(f.eventCount, ore);
     if (ore === GOLD) view.shake = Math.max(view.shake, 0.4);
+    if (running && f.blastLog.length) boomSound(f.blastLog.length / 3);
 
+    updateLens();
     view.sync(frame);
     hud.update(frame);
+    if (game.wonAt && !winShown) showWin();
     f.clearEvents();
   });
 

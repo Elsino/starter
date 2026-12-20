@@ -17,6 +17,7 @@ export class Game {
     this.time = 0;
     this.freeTimer = FREE_DROP_EVERY;
     this.autoTimer = 0;
+    this.wonAt = 0; // game time when the core was reached
   }
 
   /** Generates chunks nearest to row `focusRow` until `budgetMs` is used. Returns chunks left. */
@@ -73,6 +74,39 @@ export class Game {
       while (this.autoTimer >= 1) { this.autoTimer -= 1; this.drop(20 + this.rand() * (W - 40)); }
     }
     this.balls.step(dt, this.field, this.eco, this.rand);
+    if (this.field.coreReached && !this.wonAt) this.wonAt = this.time;
+    // TNT: explosions found this step (chains are handled in later steps)
+    const b = this.field.blasts;
+    if (b.length) {
+      const list = b.splice(0, b.length), value = this.eco.value;
+      let earned = 0;
+      for (let i = 0; i < list.length; i += 3) {
+        this.field.explode(list[i], list[i + 1], list[i + 2], this.eco.damage, (id) => { earned += value[id]; });
+      }
+      this.eco.earn(earned);
+    }
+  }
+
+  /** Everything needed to restore this run. Untouched chunks are rebuilt from the seed. */
+  snapshot() {
+    const f = this.field, chunks = [];
+    for (let ci = 0; ci < CX * CY; ci++) {
+      if (f.touched[ci] && f.ready[ci]) chunks.push({ ci, mat: f.mat[ci], hp: f.hp[ci], wear: f.wear[ci] });
+    }
+    return { version: 1, seed: this.seed, time: this.time, wonAt: this.wonAt, eco: this.eco.toJSON(), mined: f.mined, deepest: f.deepest, chunks };
+  }
+
+  restore(save) {
+    this.time = save.time || 0;
+    this.wonAt = save.wonAt || 0;
+    if (this.wonAt) this.field.coreReached = { x: 0, y: 0 };
+    this.eco.load(save.eco);
+    this.field.mined = save.mined || 0;
+    this.field.deepest = save.deepest || 0;
+    for (const c of save.chunks || []) {
+      this.field.setChunk(c.ci, c.mat, c.hp, c.wear);
+      this.field.touched[c.ci] = 1;
+    }
   }
 
   get freeIn() { return Math.max(0, FREE_DROP_EVERY - this.freeTimer); }

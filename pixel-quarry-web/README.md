@@ -1,23 +1,45 @@
 # Pixel Quarry (three.js prototype)
 
-An incremental digging game: drop bouncing balls from the surface and let gravity carry them
-down through **10,000,000 pixels** (2000 × 5000) of soil, clay, stone, deep rock and magma.
+An incremental digging game: drop bouncing balls from the surface and dig through
+**10,000,000 pixels** (2000 × 5000) all the way to **the center of the Earth, 6,371 km below sea level**.
 Broken pixels earn coins; coins buy upgrades. Digging reveals a hidden picture behind the rock.
+
+### Real depths
+The field is a slice from sea level to the Earth's center. Each game layer is mapped onto its real
+layer, so the km readout speeds up the deeper you go (real layers get much thicker):
+
+| Layer | Real depth below sea level | Field rows |
+|---|---|---|
+| Crust (soil, clay) | 0 – 35 km (continental average) | 150 – 1800 |
+| Upper mantle | 35 – 660 km | 1800 – 3200 |
+| Lower mantle | 660 – 2,890 km | 3200 – 4600 |
+| Outer core (liquid iron) | 2,890 – 5,150 km | 4600 – 4880 |
+| Inner core (solid iron) | 5,150 – 6,371 km (center) | 4880 – 5000 |
+
+Sources: mean Earth radius 6,371 km; boundary depths from USGS and standard Earth-structure references.
+The mapping lives in `kmAt()` in `src/core/materials.js`.
 
 Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN.md) and
 [`../docs/PIXEL_QUARRY_THREEJS_PLAN.md`](../docs/PIXEL_QUARRY_THREEJS_PLAN.md).
 
 ## What's in this version
-Milestones **W1–W3** of the plan:
+**Goal:** break through to the center of the Earth (the bottom row of the inner core).
+
 - 10M-pixel field in 160 chunks (256×256, 1 byte per pixel), generated from a seed on demand
 - Wavy layers, harder pockets, caves, copper/silver/gold veins
 - One shader draws every chunk: palette colors, rock grain, lit/shadowed dug edges, ore sparkle
 - Hidden background picture: sky, buried town, fossils, crystal caves, lava glow
 - Ball physics written by hand: gravity, sub-steps (never skips a pixel), bounce off the surface normal
+- Balls **plow** through pixels they can break and bounce off ones they can't, so Damage upgrades turn bouncing into drilling
+- Visible damage: hit rock **cracks**, crater rims get **bruised** darker, plus impact flashes, dust puffs and chunky debris
+- **TNT pockets** (red, striped) blow round craters and can chain
 - Coins, 8 upgrades, ball capacity, free ball when broke, auto-dropper
-- HUD, minimap (click to jump), synthesized sounds, debris particles, mouse + touch controls
+- HUD with real depth in km, a **depth ruler**, milestone messages for each real layer, minimap, win screen
+- **Zoom** with the wheel where you point (up to ×10) and a **magnifier** lens (Z) that follows the cursor
+- **Saving** in the browser (IndexedDB, compressed; autosave every 20 s), New game button
+- Synthesized sounds, mouse + touch controls
 
-Next: ball types and relics (W5), Heart Pixel + sonar (W6), save/load (W7), balancing (W8).
+Next: ball types and relics (W5), balancing (W8), polish.
 
 ## Play it on your PC
 
@@ -39,12 +61,17 @@ Open http://localhost:8000. Edit any file in `src/` and refresh.
 | Input | Action |
 |---|---|
 | Click / hold | Drop balls at the cursor |
-| Wheel, W/S, arrows | Scroll |
-| Ctrl + wheel, + / − | Zoom |
-| Right-drag | Pan |
+| Wheel | Zoom in/out where you point (up to ×10) |
+| Z or Magnifier button | Magnifier lens that follows the cursor |
+| Shift + wheel, W/S, arrows | Scroll |
+| Right-drag, Space + drag | Pan |
+| + / − | Zoom |
 | F | Fit width |
 | M | Mute |
+| F5 | Save now (also autosaves) |
 | Touch | Tap to drop, two fingers to pan and pinch-zoom |
+
+In the browser console, `pq.game` and `pq.view` give you the live game (e.g. `pq.game.eco.coins = 1e6`).
 
 ## Code layout
 ```
@@ -60,7 +87,8 @@ src/
   render/view.js       three.js: chunk textures + shader, balls, debris, camera
   render/background.js the hidden picture
   ui/hud.js            top bar, shop, minimap
-  audio/sfx.js         Web Audio blips
+  audio/sfx.js         Web Audio blips and TNT booms
+  save/save.js         IndexedDB save/load with gzip
   main.js              boot, input, main loop
 tools/
   balance.mjs          a bot plays N minutes headless and prints the progress curve

@@ -1,5 +1,5 @@
 // All balls in flat typed arrays (no object per ball) for speed.
-import { GRAVITY, MAX_SPEED, MIN_KICK, MAX_BALLS, MAX_AGE } from '../config.js';
+import { GRAVITY, MAX_SPEED, MIN_KICK, MAX_BALLS, MAX_AGE, PLOW_DRAG } from '../config.js';
 import { HARDNESS } from './materials.js';
 
 export class Balls {
@@ -11,6 +11,8 @@ export class Balls {
     this.r = new Float32Array(n); this.energy = new Float32Array(n);
     this.dmg = new Uint8Array(n); this.age = new Float32Array(n);
     this.rest = new Float32Array(n);
+    // impacts this frame (x, y, strength), read by effects; cleared by the renderer
+    this.hitMax = 600; this.hitN = 0; this.hits = new Float32Array(this.hitMax * 3);
   }
 
   spawn(x, y, vx, vy, eco) {
@@ -43,7 +45,7 @@ export class Balls {
       const sx = (vx * dt) / steps, sy = (vy * dt) / steps;
       for (let s = 0; s < steps; s++) {
         const nx = px + sx, ny = py + sy;
-        let ax = 0, ay = 0, solid = 0;
+        let ax = 0, ay = 0, solid = 0, held = 0;
         const x0 = Math.floor(nx - R), x1 = Math.floor(nx + R);
         const y0 = Math.floor(ny - R), y1 = Math.floor(ny + R);
         for (let y = y0; y <= y1; y++) {
@@ -56,10 +58,24 @@ export class Balls {
             solid++; ax -= dx; ay -= dy;
             energy -= HARDNESS[id];
             const broke = field.damage(x, y, dmg);
-            if (broke) earned += value[broke];
+            if (broke) earned += value[broke]; else held++;
           }
         }
         if (solid === 0) { px = nx; py = ny; continue; }
+        field.bruise(nx, ny, R + 4.5, 30);
+        // Plowing: everything we touched broke, so push on into the hole, slowed by drag.
+        if (held === 0 && energy > 0) {
+          px = nx; py = ny; vx *= PLOW_DRAG; vy *= PLOW_DRAG;
+          if (this.hitN < this.hitMax && s === 0) {
+            const h = this.hitN++ * 3;
+            this.hits[h] = nx; this.hits[h + 1] = ny; this.hits[h + 2] = Math.min(1, Math.hypot(vx, vy) / 900);
+          }
+          continue;
+        }
+        if (this.hitN < this.hitMax) {
+          const h = this.hitN++ * 3;
+          this.hits[h] = nx; this.hits[h + 1] = ny; this.hits[h + 2] = Math.min(1, Math.hypot(vx, vy) / 900);
+        }
         // Bounce off the average surface direction of the pixels we touched.
         const len = Math.hypot(ax, ay);
         if (len > 1e-6) {

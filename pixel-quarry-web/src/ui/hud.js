@@ -1,8 +1,8 @@
 // HTML interface over the canvas: top bar, upgrade shop, minimap.
 import { W, H, CX, DROP_COST } from '../config.js';
 import { UPGRADES } from '../core/economy.js';
-import { COLOR, LAYERS, layerAt, AIR } from '../core/materials.js';
-import { fmt, fmtWhole } from './format.js';
+import { COLOR, LAYERS, layerAt, AIR, kmAt, EARTH_KM, CENTER_Y } from '../core/materials.js';
+import { fmt, fmtWhole, fmtKm } from './format.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -10,8 +10,8 @@ export class Hud {
   constructor(game, view, onBuy) {
     this.game = game; this.view = view;
     this.el = {
-      coins: $('coins'), mined: $('mined'), minedPct: $('minedPct'), minedBar: $('minedBar'),
-      depth: $('depth'), layer: $('layer'), balls: $('balls'), hint: $('hint'),
+      coins: $('coins'), mined: $('mined'), minedPct: $('minedPct'), depthBar: $('depthBar'), toCenter: $('toCenter'),
+      depth: $('depth'), layer: $('layer'), balls: $('balls'), hint: $('hint'), toast: $('toast'),
     };
     // shop buttons, rendered once and updated in place
     $('shop').innerHTML = UPGRADES.map((u) => `
@@ -29,7 +29,18 @@ export class Hud {
     this.mmImg = this.mmCtx.createImageData(this.mm.width, this.mm.height);
     this.mmRow = 0;
     this.mmView = $('mmView');
-    $('mmLayers').innerHTML = LAYERS.map((l) => `<span style="top:${(l.from / H) * 100}%">${l.name}</span>`).join('');
+    // layer labels beside the minimap, pushed apart where the real layers sit close together
+    const labels = [...LAYERS, { name: 'Center', from: CENTER_Y, km: EARTH_KM }];
+    const tops = labels.map((l) => (l.from / H) * 250 - 6);
+    tops[tops.length - 1] = 250 - 26;
+    for (let i = tops.length - 2; i >= 0; i--) tops[i] = Math.min(tops[i], tops[i + 1] - 30);
+    $('mmLayers').innerHTML = labels
+      .map((l, i) => `<span style="top:${tops[i]}px">${l.name}<i>${fmtKm(l.km)}</i></span>`).join('');
+    // depth ruler on the left edge of the play field
+    this.ruler = $('ruler');
+    this.rulerCtx = this.ruler.getContext('2d');
+    this.layerSeen = layerAt(game.field.deepest).name;
+    this.toastTimer = 0;
     const jump = (e) => {
       const r = this.mm.getBoundingClientRect();
       view.camY = ((e.clientY - r.top) / r.height) * H;
@@ -66,8 +77,61 @@ export class Hud {
     this.mmCtx.putImageData(this.mmImg, 0, 0);
   }
 
+  toast(title, sub, secs = 4) {
+    const t = this.el.toast;
+    t.innerHTML = '';
+    const b = document.createElement('b'); b.textContent = title;
+    const sp = document.createElement('span'); sp.textContent = sub;
+    t.append(b, sp); t.hidden = false;
+    this.toastTimer = secs;
+  }
+
+  /** Ticks in real km for the rows on screen, plus the real layer boundaries. */
+  drawRuler() {
+    const v = this.view, c = this.ruler, ctx = this.rulerCtx;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = c.clientWidth, h = c.clientHeight;
+    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = 'rgba(18,12,9,0.72)'; ctx.fillRect(0, 0, w, h);
+    const top = v.camY - h / 2 / v.zoom, bottom = v.camY + h / 2 / v.zoom;
+    const sy = (y) => (y - v.camY) * v.zoom + h / 2;
+    let step = 5;
+    for (const s of [5, 10, 20, 50, 100, 200, 500, 1000]) { step = s; if (s * v.zoom >= 56) break; }
+    ctx.font = '700 11px Nunito, system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    const marks = [...LAYERS.slice(1).map((l) => l.from), CENTER_Y, 150].map(sy);
+    for (let y = Math.ceil(top / step) * step; y <= bottom; y += step) {
+      if (y < 0 || y > H) continue;
+      const py = sy(y);
+      if (marks.some((m) => Math.abs(m - py) < 26)) continue; // keep clear of layer labels
+      ctx.fillStyle = 'rgba(247,234,214,0.55)'; ctx.fillRect(w - 10, py, 10, 1);
+      ctx.fillStyle = '#c4ab8d';
+      ctx.fillText(fmtKm(kmAt(y)), 4, py);
+    }
+    // real layer boundaries
+    for (const l of [...LAYERS.slice(1), { name: 'Center', from: CENTER_Y, km: EARTH_KM }]) {
+      const py = sy(l.from);
+      if (py < -20 || py > h + 20) continue;
+      ctx.fillStyle = '#f5b93a'; ctx.fillRect(0, py - 1, w, 2);
+      ctx.font = '12px "Lilita One", sans-serif'; ctx.fillText(l.name, 3, py - 9, w - 6);
+      ctx.font = '700 11px Nunito, system-ui, sans-serif'; ctx.fillText(fmtKm(l.km), 3, py + 10, w - 6);
+    }
+    // sea level and the deepest point so far
+    const sea = sy(150);
+    if (sea > 0 && sea < h) { ctx.fillStyle = '#7cc4f0'; ctx.fillRect(0, sea, w, 2); ctx.fillText('Sea level', 3, sea - 8, w - 6); }
+    const d = sy(this.game.field.deepest);
+    if (d > 0 && d < h) {
+      ctx.fillStyle = '#ffe3a3';
+      ctx.beginPath(); ctx.moveTo(w, d); ctx.lineTo(w - 9, d - 6); ctx.lineTo(w - 9, d + 6); ctx.fill();
+    }
+  }
+
   update(dt) {
     this.minimapStep();
+    this.drawRuler();
+    if (this.toastTimer > 0) { this.toastTimer -= dt; if (this.toastTimer <= 0) this.el.toast.hidden = true; }
     const v = this.view;
     const hw = v.w / 2 / v.zoom, hh = v.h / 2 / v.zoom;
     const s = this.mmView.style;
@@ -79,12 +143,19 @@ export class Hud {
     this.slow = 0.1; // text updates at 10 Hz
     const g = this.game, eco = g.eco, f = g.field;
     this.el.coins.textContent = fmt(eco.coins);
-    this.el.mined.textContent = fmtWhole(f.mined);
+    this.el.mined.textContent = fmt(f.mined);
     const pct = (f.mined / (W * H)) * 100;
     this.el.minedPct.textContent = pct < 10 ? pct.toFixed(2) + '%' : pct.toFixed(1) + '%';
-    this.el.minedBar.style.width = Math.min(100, pct) + '%';
-    this.el.depth.textContent = fmtWhole(f.deepest);
-    this.el.layer.textContent = layerAt(f.deepest).name;
+    const km = g.wonAt ? EARTH_KM : Math.max(0, kmAt(f.deepest));
+    this.el.depth.textContent = fmtKm(km);
+    this.el.depthBar.style.width = (100 * km / EARTH_KM).toFixed(2) + '%';
+    this.el.toCenter.textContent = g.wonAt ? 'You reached the center of the Earth' : `${fmtWhole(EARTH_KM - km)} km to the center of the Earth`;
+    const layer = layerAt(f.deepest);
+    this.el.layer.textContent = layer.name;
+    if (layer.name !== this.layerSeen) { // milestone: broke into a new real layer
+      this.layerSeen = layer.name;
+      this.toast(`Into the ${layer.name.toLowerCase()}`, `${fmtWhole(layer.km)} km below sea level`);
+    }
     this.el.balls.textContent = `${g.balls.n} / ${eco.capacity}`;
     let hint = '';
     if (eco.coins < DROP_COST) hint = g.freeIn > 0 ? `Out of coins: free ball in ${g.freeIn.toFixed(1)} s` : 'Out of coins: one free ball ready';

@@ -12,7 +12,7 @@ g.generateAll();
 console.log(`generated 10M pixels in ${Date.now() - t0} ms`);
 
 t0 = Date.now();
-let dropTimer = 0, column = W / 2, buys = 0, maxBalls = 0;
+let reported = false, dropTimer = 0, column = W / 2, buys = 0, maxBalls = 0;
 console.log('min  coins      mined   deepest  balls  upgrades');
 for (let step = 0, end = (minutes * 60) / DT; step < end; step++) {
   // Bot: holds the button at one column, moving to a new column every 20 s, buys the cheapest upgrade.
@@ -24,7 +24,8 @@ for (let step = 0, end = (minutes * 60) / DT; step < end; step++) {
     if (options.length) { g.eco.buy(options[0].id); buys++; }
   }
   g.step(DT);
-  g.field.clearEvents();
+  if (g.wonAt && !reported) { reported = true; console.log(`*** reached the center of the Earth at ${(g.wonAt / 60).toFixed(1)} min`); }
+  g.field.clearEvents(); g.balls.hitN = 0;
   maxBalls = Math.max(maxBalls, g.balls.n);
   if ((step + 1) % (60 / DT) === 0) {
     const L = g.eco.level;

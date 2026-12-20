@@ -2,6 +2,11 @@
 
 *Working title. An incremental digging game inspired by **10 Million Pixels**, with its own mechanics, theme and art.*
 
+> **Update (Dec 2026):** the goal is now **reaching the center of the Earth** instead of hunting a
+> hidden Heart Pixel. Depth is shown in real km (6,371 km from sea level to the center), with the
+> game's layers mapped onto the real crust, mantle, outer core and inner core. See
+> `pixel-quarry-web/README.md`. Sonar, the Heart Pixel and relics below are optional ideas for later.
+
 ---
 
 ## 0. What the original game does

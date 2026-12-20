@@ -1,19 +1,23 @@
 // Material table. One byte per pixel stores the id; 0 is air.
 export const AIR = 0, GRASS = 1, TOPSOIL = 2, CLAY = 3, STONE = 4, DEEP = 5, MAGMA = 6;
 export const COPPER = 10, SILVER = 11, GOLD = 12;
+export const TNT = 21;
+export const CORE = 30;
 export const BEDROCK = 254;
 
 const defs = [
   // id,      name,        hp,  value, hardness, color
   [GRASS,   'Grass',       1,   1,   1,  0x6f9a3c],
-  [TOPSOIL, 'Topsoil',     1,   1,   1,  0x7a5233],
-  [CLAY,    'Clay',        2,   2,   1,  0xa4623b],
-  [STONE,   'Stone',       4,   5,   2,  0x7d8088],
-  [DEEP,    'Deep rock',   8,   12,  3,  0x4b4f60],
-  [MAGMA,   'Magma rock',  16,  30,  4,  0x6e2a1f],
-  [COPPER,  'Copper ore',  3,   10,  1,  0xd9813f],
-  [SILVER,  'Silver ore',  6,   35,  2,  0xd4dbe6],
-  [GOLD,    'Gold ore',    10,  120, 3,  0xf5c533],
+  [TOPSOIL, 'Topsoil',     2,   1,   1,  0x7a5233],
+  [CLAY,    'Clay',        3,   2,   1,  0xa4623b],
+  [STONE,   'Upper mantle rock', 6, 3,  2,  0x7d8088],
+  [DEEP,    'Lower mantle rock', 18, 6, 3,  0x4b4f60],
+  [MAGMA,   'Molten iron', 40,  12,  4,  0x8c3a1c],
+  [COPPER,  'Copper ore',  4,   10,  1,  0xd9813f],
+  [SILVER,  'Silver ore',  10,  30,  2,  0xd4dbe6],
+  [GOLD,    'Gold ore',    20,  90,  3,  0xf5c533],
+  [TNT,     'TNT pocket',  1,   0,   1,  0xe0412f],
+  [CORE,    'Inner core iron', 80, 250, 5, 0xffcf4a],
   [BEDROCK, 'Bedrock',     255, 0,   2,  0x1c1a22],
 ];
 
@@ -27,14 +31,35 @@ for (const [id, name, hp, value, hard, color] of defs) {
 }
 export const isOre = (id) => id >= COPPER && id <= GOLD;
 
-// Layer names and approximate depth ranges, for the HUD and minimap.
-export const LAYERS = [
-  { name: 'Topsoil', from: 0, color: COLOR[TOPSOIL] },
-  { name: 'Clay', from: 600, color: COLOR[CLAY] },
-  { name: 'Stone', from: 1800, color: COLOR[STONE] },
-  { name: 'Deep rock', from: 3200, color: COLOR[DEEP] },
-  { name: 'Magma', from: 4600, color: COLOR[MAGMA] },
+// ── Real Earth depths ────────────────────────────────────────────────────────
+// The field is a slice from sea level down to the center of the Earth.
+// Real figures (mean values): radius 6,371 km; continental crust ~35 km;
+// mantle down to ~2,890 km; liquid outer core to ~5,150 km; solid inner core to the center.
+// Each game layer is mapped onto its real layer, so the km readout speeds up deeper down.
+export const EARTH_KM = 6371;
+export const SEA_LEVEL_Y = 150;
+const ANCHORS = [ // [field y, km below sea level]
+  [SEA_LEVEL_Y, 0], [1800, 35], [3200, 660], [4600, 2890], [4880, 5150], [5000, EARTH_KM],
 ];
+
+/** km below sea level at field row y (negative above sea level). */
+export function kmAt(y) {
+  if (y <= ANCHORS[0][0]) return ((y - ANCHORS[0][0]) * 35) / (ANCHORS[1][0] - ANCHORS[0][0]);
+  for (let i = 1; i < ANCHORS.length; i++) {
+    const [y1, k1] = ANCHORS[i];
+    if (y <= y1) { const [y0, k0] = ANCHORS[i - 1]; return k0 + ((y - y0) / (y1 - y0)) * (k1 - k0); }
+  }
+  return EARTH_KM;
+}
+
+export const LAYERS = [
+  { name: 'Crust', from: 0, km: 0, color: COLOR[TOPSOIL] },
+  { name: 'Upper mantle', from: 1800, km: 35, color: COLOR[STONE] },
+  { name: 'Lower mantle', from: 3200, km: 660, color: COLOR[DEEP] },
+  { name: 'Outer core', from: 4600, km: 2890, color: COLOR[MAGMA] },
+  { name: 'Inner core', from: 4880, km: 5150, color: COLOR[CORE] },
+];
+export const CENTER_Y = 5000;
 export function layerAt(depth) {
   let l = LAYERS[0];
   for (const x of LAYERS) if (depth >= x.from) l = x;

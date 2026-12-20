@@ -14,12 +14,12 @@ export function makeBackground(gen, seed) {
   const rand = mulberry32(seed + 99);
 
   // back walls of each layer, following the real layer boundaries
-  const walls = ['#3a2718', '#4a2a1a', '#2f3036', '#1f2029', '#2a0f0b'];
+  const walls = ['#24170e', '#301a10', '#22232a', '#16171e', '#210b08'];
   const surface = new Float32Array(cw);
   for (let qx = 0; qx < cw; qx++) {
     const c = gen.column(qx * Q);
     surface[qx] = c[0];
-    const ys = [c[0], c[1], c[2], c[3], c[4], H];
+    const ys = [c[0] + 12, c[1], c[2], c[3], c[4], H]; // wall starts a little below the surface, so sky never looks blocky
     for (let k = 0; k < 5; k++) {
       g.fillStyle = walls[k];
       g.fillRect(qx, Math.floor(ys[k] / Q), 1, Math.ceil((ys[k + 1] - ys[k]) / Q) + 1);
@@ -35,7 +35,7 @@ export function makeBackground(gen, seed) {
   const sky = g.createLinearGradient(0, 0, 0, 55);
   sky.addColorStop(0, '#7cc4f0'); sky.addColorStop(1, '#f6d7a7');
   g.fillStyle = sky;
-  for (let qx = 0; qx < cw; qx++) g.fillRect(qx, 0, 1, Math.ceil(surface[qx] / Q) + 1);
+  for (let qx = 0; qx < cw; qx++) g.fillRect(qx, 0, 1, Math.ceil((surface[qx] + 12) / Q));
 
   // buried town in the clay (rows of little houses)
   for (let i = 0; i < 26; i++) {

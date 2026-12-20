@@ -31,3 +31,13 @@ export function frameSounds(broken, oreKind) {
 }
 export const buySound = () => { budget = 2; blip(520, 0.08, 'square', 0.15); blip(780, 0.12, 'square', 0.12); };
 export const dropSound = () => { budget = 1; blip(300, 0.04, 'sine', 0.12); };
+export function boomSound(n = 1) {
+  if (!ctx || muted) return;
+  const t = ctx.currentTime, len = 0.6;
+  const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * len), ctx.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2.5;
+  const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  src.buffer = buf; f.type = 'lowpass'; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(80, t + len);
+  g.gain.value = Math.min(1.2, 0.6 + n * 0.1);
+  src.connect(f).connect(g).connect(master); src.start(t);
+}
