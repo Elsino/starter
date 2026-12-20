@@ -85,20 +85,20 @@ const FRAG = /* glsl */`
   vec3 albedo(int t, float id, vec4 d) {
     vec3 a, b, k;
     if (t == 0)      { a = vec3(0.12, 0.23, 0.05); b = vec3(0.30, 0.50, 0.13); k = vec3(0.66, 0.76, 0.33); }
-    else if (t == 1) { a = vec3(0.16, 0.10, 0.06); b = vec3(0.40, 0.27, 0.16); k = vec3(0.58, 0.53, 0.46); }
-    else if (t == 2) { a = vec3(0.42, 0.19, 0.10); b = vec3(0.70, 0.40, 0.23); k = vec3(0.84, 0.68, 0.52); }
-    else if (t == 3) { a = vec3(0.20, 0.21, 0.23); b = vec3(0.62, 0.62, 0.64); k = vec3(0.76, 0.60, 0.55); }
-    else if (t == 4) { a = vec3(0.07, 0.09, 0.10); b = vec3(0.27, 0.30, 0.30); k = vec3(0.36, 0.50, 0.19); }
+    else if (t == 1) { a = vec3(0.24, 0.13, 0.07); b = vec3(0.52, 0.31, 0.17); k = vec3(0.72, 0.55, 0.38); }   // warm chestnut soil
+    else if (t == 2) { a = vec3(0.42, 0.19, 0.11); b = vec3(0.70, 0.39, 0.23); k = vec3(0.86, 0.66, 0.50); }   // terracotta clay
+    else if (t == 3) { a = vec3(0.21, 0.24, 0.31); b = vec3(0.50, 0.55, 0.65); k = vec3(0.66, 0.62, 0.58); }   // slate-blue peridotite, warm flecks
+    else if (t == 4) { a = vec3(0.05, 0.14, 0.14); b = vec3(0.17, 0.38, 0.35); k = vec3(0.38, 0.60, 0.40); }   // deep olivine green
     else if (t == 6) { a = vec3(0.19, 0.18, 0.19); b = vec3(0.43, 0.42, 0.43); k = min(vec3(1.0), pal(id) * 1.2); }
     else if (t == 9) { a = vec3(0.035, 0.03, 0.045); b = vec3(0.16, 0.15, 0.18); k = vec3(0.36, 0.34, 0.42); }
     else if (t == 10) { a = vec3(0.60, 0.47, 0.29); b = vec3(0.84, 0.71, 0.47); k = vec3(0.96, 0.88, 0.68); }
     else if (t == 11) { a = vec3(0.22, 0.20, 0.19); b = vec3(0.48, 0.45, 0.41); k = vec3(0.68, 0.62, 0.54); }
     else             { a = pal(id) * 0.6; b = pal(id); k = pal(id) * 1.2; }
-    return mix(mix(a, b, d.b), k, d.a);
+    return mix(mix(a, b, 0.18 + 0.82 * d.b), k, d.a);
   }
 
   vec3 depthGrade(vec3 c, float y) {
-    c *= mix(1.0, 0.74, smoothstep(400.0, 4600.0, y));
+    c *= mix(1.0, 0.84, smoothstep(400.0, 4600.0, y));
     c *= mix(vec3(1.0), vec3(0.9, 0.97, 1.1), smoothstep(1700.0, 2600.0, y) * (1.0 - smoothstep(4200.0, 4700.0, y)));
     c += vec3(0.2, 0.06, 0.0) * smoothstep(4250.0, 4950.0, y);  // heat from the core below
     return c;
@@ -150,15 +150,17 @@ const FRAG = /* glsl */`
         outColor = vec4(c, a);
         return;
       }
-      // bevel where the rock meets air
-      float gx = 0.0, gy = 0.0;
-      for (int k = 1; k <= 3; k++) {
-        float w = float(4 - k) / 6.0;
-        gx += w * (solid(lc + ivec2(k, 0)) - solid(lc - ivec2(k, 0)));
-        gy += w * (solid(lc + ivec2(0, k)) - solid(lc - ivec2(0, k)));
-      }
       vec2 bIdx = floor(p / 16.0), bl = p - bIdx * 16.0;          // block, and position inside it (continuous)
       float bh = hash(bIdx * 3.1 + 7.0), bh2 = hash(bIdx * 1.7 + 31.0);
+      // the four neighbouring blocks (every pixel of a block holds the same material, so one fetch each):
+      // 0 = air or liquid, 1 = other rock, 2 = the same rock
+      ivec2 b0 = lc - ivec2(bl);
+      float nL = rawId(b0 + ivec2(-1, 0)), nR = rawId(b0 + ivec2(16, 0)), nU = rawId(b0 + ivec2(0, -1)), nD = rawId(b0 + ivec2(0, 16));
+      vec4 kind = vec4(nL, nR, nU, nD);
+      vec4 open = vec4(lessThan(kind, vec4(0.002)));
+      vec4 fl4 = floor(kind * 255.0 + 0.5);
+      open = max(open, vec4(greaterThan(fl4, vec4(14.5))) * vec4(lessThan(fl4, vec4(16.5))));
+      vec4 same = vec4(equal(fl4, vec4(id))) * (1.0 - open);
       int t = tileOf(id);
       bool grassTop = false;
       if (id < 1.5) {                                                // grass on top of a soil block
@@ -173,18 +175,23 @@ const FRAG = /* glsl */`
       vec4 d0 = tex(t, q, dgx, dgy);
       // bumps from the height map (sampled one footprint apart, so they fade out smoothly when zoomed out)
       float hx = tex(t, q + vec2(fp, 0.0), dgx, dgy).r, hy = tex(t, q + vec2(0.0, fp), dgx, dgy).r;
-      vec2 bump = vec2(hx - d0.r, hy - d0.r) / fp * TEX * 1.6;
-      // chamfered block edges and the thin seam between blocks
+      vec2 bump = vec2(hx - d0.r, hy - d0.r) / fp * TEX * 1.1;
+      // block edges: a wide rounded lip where the block faces open space, a chamfer against other rock,
+      // a fine one inside a vein of the same rock; plus a gentle dome so every block reads as its own tile
       vec2 e1 = 16.0 - bl;
       float px = fwidth(p.x), far = smoothstep(0.7, 3.0, px);   // world pixels per screen pixel: fade fine detail when zoomed out
-      vec2 ch = (1.0 - far) * vec2(smoothstep(1.4, 0.0, bl.x) - smoothstep(1.4, 0.0, e1.x), smoothstep(1.4, 0.0, bl.y) - smoothstep(1.4, 0.0, e1.y));
+      vec4 wid = mix(mix(vec4(2.4), vec4(1.5), same), vec4(4.5), open);
+      vec4 amp = mix(mix(vec4(1.15), vec4(0.7), same), vec4(1.9), open);
+      vec4 sl = amp * (1.0 - smoothstep(vec4(0.0), wid, vec4(bl.x, e1.x, bl.y, e1.y))) * mix(vec4(1.0 - far), vec4(1.0), open);
+      vec2 ch = vec2(sl.x - sl.y, sl.z - sl.w);
+      vec2 dome = (bl - 8.0) * (0.014 * (1.0 - far));
       float seam = mix(smoothstep(0.0, max(0.7, px), min(min(bl.x, e1.x), min(bl.y, e1.y))), 1.0, 0.75 * far);
-      vec3 n = normalize(vec3(-(gx * 1.6 + ch.x * 0.8 + bump.x), -(gy * 1.6 + ch.y * 0.8 + bump.y), 1.0));
+      vec3 n = normalize(vec3(dome.x - ch.x - bump.x, dome.y - ch.y - bump.y, 1.0));
       vec3 L = normalize(LIGHT), Hv = normalize(L + vec3(0.0, 0.0, 1.0));
       float diff = max(dot(n, L), 0.0);
       float ao = mix(0.6, 1.05, d0.r) * (0.5 + 0.5 * seam);
 
-      vec3 c = albedo(t, id, d0) * (0.9 + 0.2 * bh);
+      vec3 c = albedo(t, id, d0) * (0.92 + 0.16 * bh) * mix(vec3(1.05, 0.99, 0.93), vec3(0.95, 1.0, 1.06), bh2);
       float specK = t == 6 ? 0.25 + 0.9 * d0.a : t == 4 ? 0.05 + 0.4 * d0.a : t == 2 ? 0.1 : t == 3 ? 0.08 + 0.12 * d0.a : 0.05;
       float shin = t == 6 ? 46.0 : 20.0;
       bool glow = emissive(id);
@@ -305,7 +312,7 @@ const FRAG = /* glsl */`
     // ---------- air: side wall, then shadow ----------
     bool sky = cell.y < texelFetch(surf, ivec2(int(cell.x), 0), 0).r * 255.0;
     int last = sky ? SIDE : SIDE + SHADOW;
-    for (int k = 1; k <= SIDE + SHADOW; k++) {
+    for (int k = 1; k <= SIDE + SHADOW; k += k <= SIDE ? 1 : 2) {     // the shadow is soft: every other step is enough
       if (k > last) break;
       vec2 q = cell + 0.5 - DIR * float(k);
       ivec2 qi = ivec2(floor(q) - origin);
@@ -330,6 +337,20 @@ const FRAG = /* glsl */`
       return;
     }
     discard;
+  }`;
+
+// Depth pre-pass: marks solid rock in the depth buffer (no colour), drawn before everything else,
+// so the costly cave backdrop is never shaded behind rock.
+const PRE_FRAG = /* glsl */`
+  precision highp float;
+  uniform sampler2D map; uniform vec2 origin;
+  in vec2 vWorld; out vec4 outColor;
+  void main() {
+    vec2 p = vec2(vWorld.x, -vWorld.y);
+    ivec2 lc = ivec2(floor(p) - origin);
+    float id = floor(texelFetch(map, clamp(lc, ivec2(0), ivec2(255)), 0).r * 255.0 + 0.5);
+    if (id < 0.5 || (id > 14.5 && id < 16.5) || p.x >= ${W}.0 || p.y >= ${H}.0) discard;
+    outColor = vec4(0.0);
   }`;
 
 // Bakes the per-material surface detail once (tileable 256×256 noise, so the terrain
@@ -378,10 +399,12 @@ const BAKE_FRAG = /* glsl */`
       h = 0.3 + 0.7 * max(b, b2); m1 = h; m2 = smoothstep(0.78, 0.97, max(b, b2)) * 0.6;
     } else if (t == 1) {                                            // soil: crumbly dirt, grit and rounded pebbles
       float n = fbm(c, 16.0);
+      vec3 clod = voro(c + 11.0, 20.0);                              // soft clumps of earth with dark gaps between
+      float gap = 1.0 - smoothstep(0.0, 0.14, clod.y - clod.x);
       vec3 v = voro(c, 56.0);
-      float peb = step(0.6, v.z) * (1.0 - smoothstep(0.2, 0.42, v.x)), dome = sqrt(max(0.0, 1.0 - v.x / 0.42));
-      h = n * 0.5 + grain * 0.14 + peb * (0.3 + 0.45 * dome);
-      m1 = clamp(n * 1.3 - 0.15 + (grain - 0.5) * 0.35, 0.0, 1.0); m2 = peb * (0.55 + 0.45 * v.z);
+      float peb = step(0.88, v.z) * (1.0 - smoothstep(0.2, 0.42, v.x)), dome = sqrt(max(0.0, 1.0 - v.x / 0.42));
+      h = 0.15 + n * 0.45 + (clod.z - 0.5) * 0.14 + grain * 0.07 - gap * 0.3 + peb * (0.22 + 0.3 * dome);
+      m1 = clamp(n * 1.15 - 0.05 + (clod.z - 0.5) * 0.45 + (grain - 0.5) * 0.2 - gap * 0.35, 0.0, 1.0); m2 = peb * (0.55 + 0.45 * v.z);
     } else if (t == 2) {                                            // clay: strata, fine grain, drying cracks
       float band = sin(c.y * (6.2831853 * 10.0 / TS) + fbm(c, 6.0) * 5.0);
       float crack = fracture(c, 14.0, 0.035), fine = vn(c / TS * 160.0, vec2(160.0));
@@ -645,6 +668,12 @@ export class View {
       mesh.position.set(cx * CS + CS / 2, -(cy * CS + CS / 2), 0);
       mesh.renderOrder = ORDER.terrain;
       mesh.visible = false;
+      const pre = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+        glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: PRE_FRAG, colorWrite: false, depthWrite: true, depthTest: true,
+        uniforms: { map: mat.uniforms.map, origin: mat.uniforms.origin },
+      }));
+      pre.position.z = 1; // in front of the backdrop (z 0); opaque, so three.js draws it before every see-through layer
+      mesh.add(pre);
       this.scene.add(mesh);
       this.chunkMesh.push(mesh);
     }

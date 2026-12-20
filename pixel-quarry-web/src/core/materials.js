@@ -15,10 +15,10 @@ export const BEDROCK = 254;
 const defs = [
   // id,      name,               hp,  value, hardness, color
   [GRASS,   'Grass',              1,   0.4,  1,  0x4c7a24],
-  [TOPSOIL, 'Topsoil',            1,   0.4,  1,  0x5f422a],
-  [CLAY,    'Clay',               3,   1,    1,  0xa05a34],
-  [STONE,   'Upper mantle rock',  8,   2.5,  2,  0x86878b],
-  [DEEP,    'Lower mantle rock',  24,  6,    3,  0x343c3c],
+  [TOPSOIL, 'Topsoil',            1,   0.4,  1,  0x7a4a28],
+  [CLAY,    'Clay',               3,   1,    1,  0xa85a34],
+  [STONE,   'Upper mantle rock',  8,   2.5,  2,  0x6a7488],
+  [DEEP,    'Lower mantle rock',  24,  6,    3,  0x24504a],
   [MAGMA,   'Molten iron',        50,  15,   4,  0x8c3a1c],
   [SAND,    'Sand',               1,   0.3,  1,  0xd8b878],
   [GRAVEL,  'Gravel',             2,   0.6,  1,  0x8a8378],

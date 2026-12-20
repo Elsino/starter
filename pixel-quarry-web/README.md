@@ -91,8 +91,13 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
   glowing laser beams, chest and crystal bursts, a violet frenzy glow
 - **TNT blocks** (red, striped) blow round craters and can chain
 - 25 upgrades, free ball when broke; the balance bot (with weapons) reaches the core in about an hour
-- Glassy HUD: compact chips at the top, an icon toolbar and a weapon dock; a **slim see-through depth ruler**
-  with layer labels floating over the map; milestone messages for each real layer, minimap, win screen
+- Midnight-glass HUD: just two pills at the top (a coin and your coins, a ball and balls in play; an
+  hourglass shows when every ball is out, a small timer when you are out of coins), an icon toolbar and a
+  weapon dock; a **slim see-through depth ruler** with layer labels and a gold tag for your deepest point;
+  depth, rocks mined and the way to the center sit in a card in the side panel; minimap, win screen
+- Rendering: blocks are bevelled tiles (a wide rounded lip facing open space, a chamfer against other rock);
+  a depth pre-pass marks solid rock so the animated cave backdrop is only shaded where it can be seen, and
+  the night and rain layers switch off in plain daylight
 - **Hide the interface** with the eye button or H: only a small eye (with your coins) stays; tap it to bring
   everything back. The choice is remembered
 - **Zoom** with the wheel where you point (up to ×10) and a **magnifier** lens (Z) that follows the cursor

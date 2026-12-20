@@ -467,8 +467,10 @@ export function makeBackground(gen, seed, skyAbove) {
     rim: ['rgba(140,225,255,', 'rgba(230,140,255,', 'rgba(120,255,180,', 'rgba(150,160,255,', 'rgba(255,160,70,', 'rgba(255,245,200,'],
   });
   const lights = new Float32Array(NL * 4), pulses = new Float32Array(NP * 4), cam = { value: new THREE.Vector3(W / 2, 400, 1) };
+  // depth-tested: the view first marks solid rock in the depth buffer, so the GPU skips this
+  // (expensive) shader for every pixel that is hidden behind rock anyway
   const wall = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3, transparent: true, depthTest: false, depthWrite: false,
+    glslVersion: THREE.GLSL3, transparent: true, depthTest: true, depthWrite: false,
     uniforms: { map: { value: wallTex }, nearMap: { value: nearMap }, farMap: { value: farMap }, time, cam,
       lights: { value: lights }, pulses: { value: pulses } },
     vertexShader: WALL_VERT, fragmentShader: WALL_FRAG,
@@ -583,6 +585,8 @@ export function makeBackground(gen, seed, skyAbove) {
       const rain = on * Math.min(1, Math.max(0, (r - 0.45) / 0.2));
       skyState.value.set(dark, dusk, rain, W / 2 - Math.cos(a) * W * 0.6);
       night.value.set(dark, rain);
+      nightMesh.visible = dark > 0.005 || dusk > 0.01 || rain > 0.005; // nothing to draw in plain daylight
+      rainMesh.visible = rain > 0.005;
       sunMesh.position.set(on ? W / 2 + Math.cos(a) * W * 0.6 : W * 0.8, on ? -(-150 + Math.max(0, 0.6 - sun) * 520) : 150, 0);
       sunMesh.material.opacity = 1 - rain * 0.7;
       const cl = 1 - dark * 0.65, grey = 1 - rain * 0.35;

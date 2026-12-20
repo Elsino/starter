@@ -5,6 +5,9 @@ import { COLOR, LAYERS, layerAt, AIR, kmAt, EARTH_KM, CENTER_Y, GATES } from '..
 import { fmt, fmtWhole, fmtKm } from './format.js';
 
 const $ = (id) => document.getElementById(id);
+// writes text only when it changed (saves the browser re-laying out the page ten times a second)
+const put = (el, txt) => { if (el._t !== txt) { el._t = txt; el.textContent = txt; } };
+const show = (el, on) => { if (el.hidden === on) el.hidden = !on; };
 
 // small line icons for the shop (24×24, drawn with currentColor)
 const ICONS = {
@@ -59,7 +62,8 @@ export class Hud {
     this.game = game; this.view = view;
     this.el = {
       coins: $('coins'), mined: $('mined'), minedPct: $('minedPct'), depthBar: $('depthBar'), toCenter: $('toCenter'),
-      depth: $('depth'), layer: $('layer'), balls: $('balls'), hint: $('hint'), toast: $('toast'),
+      depth: $('depth'), layer: $('layer'), balls: $('balls'), toast: $('toast'),
+      coinWait: $('coinWait'), freeIn: $('freeIn'), ballChip: $('ballChip'), ballsFull: $('ballsFull'),
       frenzyChip: $('frenzyChip'), frenzy: $('frenzy'), frenzyFx: $('frenzyFx'), comboChip: $('comboChip'), combo: $('combo'),
     };
     // shop: one section per weapon, buttons rendered once and updated in place
@@ -120,6 +124,22 @@ export class Hud {
     this.gateEl = $('gateBar'); this.gateName = $('gateName'); this.gateHp = $('gateHp'); this.gateTxt = $('gateTxt');
     this.goalsEl = $('goals'); this.goalsKey = '';
     this.dailyChip = $('dailyChip'); this.dailyLeft = $('dailyLeft');
+  }
+
+  /** Once a second: lift the weapon bar above the toolbar when they would overlap, and note where it sits. */
+  layout() {
+    this.layoutT = 1;
+    const wp = $('weapons'), tl = $('tools'), st = this.ruler.parentElement;
+    if (!wp.offsetParent || !tl.offsetParent) return;
+    const phone = getComputedStyle(wp).flexDirection === 'column';
+    const was = document.body.classList.contains('stack-weapons');
+    document.body.classList.remove('stack-weapons');
+    const a = wp.getBoundingClientRect(), b = tl.getBoundingClientRect();
+    const stack = !phone && a.right > b.left - 8;
+    document.body.classList.toggle('stack-weapons', stack);
+    if (stack !== was) this.rulerKey = '';
+    const top = st.getBoundingClientRect().top, w2 = wp.getBoundingClientRect();
+    this.dockTop = !phone && w2.left < 160 ? w2.top - top : Infinity; // the depth tag keeps clear of it
   }
 
   /** The three goals in the side panel, with progress bars. */
@@ -188,12 +208,15 @@ export class Hud {
     if (!c.offsetParent) return; // hidden with the rest of the interface
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = c.clientWidth, h = c.clientHeight;
+    const key = `${v.camY.toFixed(1)}|${v.zoom.toFixed(4)}|${w}|${h}|${this.game.field.deepest}|${dpr}`;
+    if (key === this.rulerKey) return; // nothing moved: keep last frame's drawing
+    this.rulerKey = key;
     if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     const strip = w > 130 ? 36 : 28; // a thin see-through strip; labels float over the map
     const g = ctx.createLinearGradient(0, 0, strip, 0);
-    g.addColorStop(0, 'rgba(10,6,4,0.55)'); g.addColorStop(1, 'rgba(10,6,4,0)');
+    g.addColorStop(0, 'rgba(8,10,18,0.55)'); g.addColorStop(1, 'rgba(8,10,18,0)');
     ctx.fillStyle = g; ctx.fillRect(0, 0, strip, h);
     const top = v.camY - h / 2 / v.zoom, bottom = v.camY + h / 2 / v.zoom;
     const sy = (y) => (y - v.camY) * v.zoom + h / 2;
@@ -211,11 +234,11 @@ export class Hud {
       ctx.font = '700 10px Nunito, system-ui, sans-serif';
       const sw = sub ? ctx.measureText(sub).width + 6 : 0;
       const pw = Math.min(w - 8, tw + sw + 14), ph = 18, x = 4, py = y - ph - 3;
-      ctx.fillStyle = 'rgba(20,13,9,0.78)';
+      ctx.fillStyle = 'rgba(14,17,28,0.82)';
       ctx.beginPath(); ctx.roundRect(x, py, pw, ph, 9); ctx.fill();
       ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.stroke();
       ctx.font = '12px "Lilita One", sans-serif'; ctx.fillStyle = color; ctx.fillText(txt, x + 7, py + ph / 2 + 0.5, pw - 14);
-      if (sub && tw + sw + 14 <= w - 8) { ctx.font = '700 10px Nunito, system-ui, sans-serif'; ctx.fillStyle = '#c4ab8d'; ctx.fillText(sub, x + 7 + tw + 6, py + ph / 2 + 0.5); }
+      if (sub && tw + sw + 14 <= w - 8) { ctx.font = '700 10px Nunito, system-ui, sans-serif'; ctx.fillStyle = '#a9b3cc'; ctx.fillText(sub, x + 7 + tw + 6, py + ph / 2 + 0.5); }
     };
     const line = (y, color, len) => {
       const lg = ctx.createLinearGradient(0, 0, len, 0);
@@ -227,6 +250,7 @@ export class Hud {
     for (let y = Math.ceil(top / step) * step; y <= bottom; y += step) {
       if (y < 0 || y > H) continue;
       const py = sy(y);
+      if (py < 60) continue;                     // keep clear of the coin and ball pills
       ctx.fillStyle = 'rgba(247,234,214,0.6)'; ctx.fillRect(0, Math.round(py), 6, 1);
       const txt = fmtKm(kmAt(y));
       if (txt === prev || marks.some((m) => py > m - 30 && py < m + 10)) continue; // no repeats; keep clear of layer labels
@@ -243,11 +267,21 @@ export class Hud {
     // sea level and the deepest point so far
     const sea = sy(150);
     if (sea > -30 && sea < h + 30) { line(sea, 'rgba(124,196,240,0.9)', w); pill('Sea level', '', sea, '#7cc4f0'); }
-    const d = sy(this.game.field.deepest);
-    if (d > 0 && d < h) {
-      ctx.fillStyle = '#ffe3a3'; ctx.strokeStyle = 'rgba(8,5,3,0.75)'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(0, d - 6); ctx.lineTo(9, d); ctx.lineTo(0, d + 6); ctx.closePath(); ctx.stroke(); ctx.fill();
-    }
+    // the deepest point so far: a gold tag, pinned to the top or bottom edge when it is off screen
+    const deep = this.game.field.deepest, d = sy(deep);
+    const txt = fmtKm(this.game.wonAt ? EARTH_KM : Math.max(0, kmAt(deep)));
+    const lo = Math.min(h - 96, (this.dockTop ?? Infinity) - 22), off = d < 70 ? -1 : d > lo ? 1 : 0, ty = Math.max(70, Math.min(lo, d));
+    ctx.font = '15px "Lilita One", sans-serif';
+    const tw = ctx.measureText(txt).width, pw = tw + 30, ph = 24, px0 = 3, py0 = ty - ph / 2;
+    ctx.fillStyle = 'rgba(14,17,28,0.88)'; ctx.strokeStyle = '#ffd34d'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.roundRect(px0, py0, pw, ph, 12); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffd34d'; ctx.beginPath();   // arrow: down at the deepest point, up or down to it when off screen
+    const ax = px0 + 12, ay = ty;
+    if (off < 0) { ctx.moveTo(ax - 5, ay + 3); ctx.lineTo(ax + 5, ay + 3); ctx.lineTo(ax, ay - 4); }
+    else { ctx.moveTo(ax - 5, ay - 3); ctx.lineTo(ax + 5, ay - 3); ctx.lineTo(ax, ay + 4); }
+    ctx.fill();
+    ctx.fillStyle = '#ffe3a3'; ctx.fillText(txt, px0 + 21, ty + 1);
+    if (!off) { ctx.fillStyle = 'rgba(255,211,77,0.85)'; ctx.fillRect(px0 + pw, Math.round(d) - 1, Math.min(26, w - pw - 3), 2); }
   }
 
   update(dt) {
@@ -260,21 +294,24 @@ export class Hud {
     s.top = `${((v.camY - hh) / H) * 100}%`; s.height = `${((hh * 2) / H) * 100}%`;
     s.left = `${Math.max(0, (v.camX - hw) / W) * 100}%`; s.width = `${Math.min(1, (hw * 2) / W) * 100}%`;
 
+    this.layoutT = (this.layoutT || 0) - dt;
+    if (this.layoutT <= 0) this.layout();
     this.slow -= dt;
     if (this.slow > 0) return;
     this.slow = 0.1; // text updates at 10 Hz
     const g = this.game, eco = g.eco, f = g.field;
-    this.el.coins.textContent = fmt(eco.coins);
-    this.zenCoins.textContent = fmt(eco.coins);
-    this.el.mined.textContent = fmt(f.mined);
+    put(this.el.coins, fmt(eco.coins));
+    put(this.zenCoins, fmt(eco.coins));
+    put(this.el.mined, fmtWhole(f.mined));
     const pct = (f.mined / (BW * BH)) * 100;
-    this.el.minedPct.textContent = pct < 10 ? pct.toFixed(2) + '%' : pct.toFixed(1) + '%';
+    put(this.el.minedPct, (pct < 10 ? pct.toFixed(2) : pct.toFixed(1)) + '% of the slice');
     const km = g.wonAt ? EARTH_KM : Math.max(0, kmAt(f.deepest));
-    this.el.depth.textContent = fmtKm(km);
-    this.el.depthBar.style.width = (100 * km / EARTH_KM).toFixed(2) + '%';
-    this.el.toCenter.textContent = g.wonAt ? 'You reached the center of the Earth' : `${fmtWhole(EARTH_KM - km)} km to the center of the Earth`;
+    put(this.el.depth, fmtKm(km));
+    const k = Math.max(0.002, km / EARTH_KM), bw = (100 * k).toFixed(2) + '%';
+    if (this.el.depthBar._w !== bw) { this.el.depthBar._w = bw; this.el.depthBar.style.width = bw; this.el.depthBar.style.backgroundSize = `${(100 / k).toFixed(1)}% 100%`; }
+    put(this.el.toCenter, g.wonAt ? 'You reached the center of the Earth' : `${fmtWhole(EARTH_KM - km)} km to the center of the Earth`);
     const layer = layerAt(f.deepest);
-    this.el.layer.textContent = layer.name;
+    put(this.el.layer, layer.name);
     if (layer.name !== this.layerSeen) { // milestone: broke into a new real layer
       this.layerSeen = layer.name;
       if (!this.onLayer?.(layer)) this.toast(`Into the ${layer.name.toLowerCase()}`, `${fmtWhole(layer.km)} km below sea level`);
@@ -284,10 +321,16 @@ export class Hud {
     if (g.limit) {
       this.dailyChip.hidden = false;
       const left = Math.max(0, g.limit - g.time);
-      this.dailyLeft.textContent = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
+      put(this.dailyLeft, `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`);
       this.dailyChip.classList.toggle('low', left < 60);
     }
-    this.el.balls.textContent = `${g.balls.n} / ${eco.capacity}`;
+    put(this.el.balls, `${g.balls.n}/${eco.capacity}`);
+    const full = g.balls.n >= eco.capacity;   // every ball is in play: an hourglass instead of a message
+    show(this.el.ballsFull, full);
+    this.el.ballChip.classList.toggle('maxed', full);
+    const broke = eco.coins < DROP_COST;      // out of coins: a small timer to the next free ball
+    show(this.el.coinWait, broke);
+    if (broke) put(this.el.freeIn, g.freeIn > 0 ? g.freeIn.toFixed(1) + ' s' : 'free');
     // weapons: the ones you own, plus the next one to unlock
     let teaser = false;
     for (const w of WEAPONS) {
@@ -302,29 +345,25 @@ export class Hud {
       else if (w === 'quake') { ready = g.quakeCharge >= 1; txt = ready ? 'Ready' : Math.round(g.quakeCharge * 100) + '%'; }
       else { const c = eco.costOf(w); ready = eco.coins >= c; txt = `${c} coins`; }
       b.classList.toggle('wait', has && !ready);
-      b.style.setProperty('--charge', has ? (w === 'laser' ? g.laserCharge : w === 'quake' ? g.quakeCharge : 1) : 1);
-      $('wc-' + w).textContent = txt;
+      const chg = (has ? (w === 'laser' ? g.laserCharge : w === 'quake' ? g.quakeCharge : 1) : 1).toFixed(2);
+      if (b._c !== chg) { b._c = chg; b.style.setProperty('--charge', chg); }
+      put($('wc-' + w), txt);
     }
     // frenzy and combo
     const fr = g.frenzy > 0;
-    this.el.frenzyChip.hidden = !fr; this.el.frenzyFx.hidden = !fr;
-    if (fr) this.el.frenzy.textContent = `×2 · ${Math.ceil(g.frenzy)} s`;
-    this.el.comboChip.hidden = g.combo < 10;
-    if (g.combo >= 10) this.el.combo.textContent = fmtWhole(g.combo);
-    let hint = '';
-    if (eco.coins < DROP_COST) hint = g.freeIn > 0 ? `Out of coins: free ball in ${g.freeIn.toFixed(1)} s` : 'Out of coins: one free ball ready';
-    else if (g.balls.n >= eco.capacity) hint = 'All balls in flight. Upgrade capacity to drop more';
-    this.el.hint.textContent = hint;
-    this.el.hint.hidden = !hint;
+    show(this.el.frenzyChip, fr); show(this.el.frenzyFx, fr);
+    if (fr) put(this.el.frenzy, `×2 · ${Math.ceil(g.frenzy)}s`);
+    show(this.el.comboChip, g.combo >= 10);
+    if (g.combo >= 10) put(this.el.combo, '×' + fmtWhole(g.combo));
     let any = false;
     for (const u of UPGRADES) {
       const lv = eco.level[u.id], maxed = lv >= u.max, why = eco.lockReason(u), locked = !!why;
       if (!maxed && eco.canBuy(u)) any = true;
-      $('lv-' + u.id).textContent = u.max === 1 ? '' : ` ${lv}`;
-      $('ds-' + u.id).textContent = maxed ? u.desc(lv) : why || u.desc(lv);
-      $('co-' + u.id).textContent = maxed ? (u.max === 1 ? (u.spec ? 'Chosen' : 'Owned') : 'MAX') : locked && u.excl && eco.level[u.excl] ? '—' : fmt(eco.cost(u));
-      const b = $('up-' + u.id);
-      b.disabled = maxed || !eco.canBuy(u);
+      put($('lv-' + u.id), u.max === 1 ? '' : ` ${lv}`);
+      put($('ds-' + u.id), maxed ? u.desc(lv) : why || u.desc(lv));
+      put($('co-' + u.id), maxed ? (u.max === 1 ? (u.spec ? 'Chosen' : 'Owned') : 'MAX') : locked && u.excl && eco.level[u.excl] ? '—' : fmt(eco.cost(u)));
+      const b = $('up-' + u.id), dis = maxed || !eco.canBuy(u);
+      if (b.disabled !== dis) b.disabled = dis;
       b.classList.toggle('locked', locked);
       b.classList.toggle('owned', u.max === 1 && maxed);
     }
