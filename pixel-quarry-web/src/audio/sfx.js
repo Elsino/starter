@@ -149,15 +149,20 @@ export function frameSounds(broken, oreKind, hits = 0) {
 }
 
 let noiseBuf = null;
-/** A short filtered noise burst: rock cracking apart. Returns its source (with .endAt). */
-function crunch(ch, v, freq, out = bus?.[ch]) {
-  if (!bus) return null;
-  const t = ctx.currentTime, len = 0.12;
+/** 0.3 s of white noise, made once and shared. */
+function noise() {
   if (!noiseBuf) {
     noiseBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.3), ctx.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
+  return noiseBuf;
+}
+/** A short filtered noise burst: rock cracking apart. Returns its source (with .endAt). */
+function crunch(ch, v, freq, out = bus?.[ch]) {
+  if (!bus) return null;
+  const t = ctx.currentTime, len = 0.12;
+  noise();
   const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
   src.buffer = noiseBuf; src.playbackRate.value = vary();
   f.type = 'lowpass'; f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(freq * 0.3, t + len);
@@ -290,6 +295,51 @@ export function caveInSound(size = 1) {
   tidy(src, f, g);
   blip('boom', 62, 0.7, 'sine', 0.25 + 0.03 * Math.min(size, 10), 0.35);
 }
+/** Rock creaking under its load: a scratchy band of noise that slides down, over a low sine that glides lower.
+ *  level 1 (creak) is short and dry; level 2 (groan) longer, deeper and louder. pan -1 (left) … 1 (right);
+ *  v scales the volume (a creak you cannot see plays at half). */
+export function creakSound(pan = 0, level = 1, v = 1) {
+  if (!bus) return;
+  const t = ctx.currentTime, groan = level >= 2, len = groan ? 1.1 : 0.7;
+  const out = ctx.createGain(), p = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+  out.gain.value = v;
+  if (p) { p.pan.value = Math.max(-1, Math.min(1, pan)); out.connect(p).connect(bus.boom); } else out.connect(bus.boom);
+  // the creak: noise through a narrow band that slides down, stuttering like grinding grains
+  const src = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+  src.buffer = noise(); src.loop = true; src.playbackRate.value = vary();
+  bp.type = 'bandpass'; bp.Q.value = groan ? 5 : 7;
+  const f0 = (groan ? 520 : 900) * vary();
+  bp.frequency.setValueAtTime(f0, t); bp.frequency.exponentialRampToValueAtTime(f0 * 0.45, t + len);
+  const a = groan ? 0.5 : 0.38;
+  g.gain.setValueAtTime(0.0001, t);
+  for (let i = 0, n = groan ? 7 : 5; i < n; i++) {          // a few uneven pulses: rock grinding, not a hiss
+    const at = t + (i / n) * len * 0.85 + Math.random() * 0.03;
+    g.gain.linearRampToValueAtTime(a * (0.55 + 0.45 * Math.random()), at + 0.02);
+    g.gain.linearRampToValueAtTime(a * 0.15, at + len / n * 0.7);
+  }
+  g.gain.linearRampToValueAtTime(0.0001, t + len);
+  src.endAt = t + len + 0.05;
+  src.connect(bp).connect(g).connect(out); src.start(t, Math.random() * 0.1); src.stop(src.endAt);
+  tidy(src, bp, g);
+  // the low groan underneath
+  const o = ctx.createOscillator(), og = ctx.createGain(), f1 = groan ? 72 : 110;
+  o.type = 'sine'; o.frequency.setValueAtTime(f1, t); o.frequency.exponentialRampToValueAtTime(f1 * 0.7, t + len);
+  og.gain.setValueAtTime(0.0001, t); og.gain.exponentialRampToValueAtTime(groan ? 0.32 : 0.18, t + len * 0.3);
+  og.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  o.connect(og).connect(out); o.start(t); o.stop(t + len + 0.05);
+  o.onended = () => { o.disconnect(); og.disconnect(); out.disconnect(); p?.disconnect(); };
+}
+
+/** A controlled demolition: a sharp crack, rubble clattering down, and a coin. */
+export function demolishSound(size = 1) {
+  if (!bus) return;
+  crunch('boom', 0.8, 3200 * vary());
+  blip('boom', 95, 0.35, 'sine', 0.3, 0.5);
+  const n = Math.min(6, 3 + (size >> 2));
+  for (let i = 0; i < n; i++) later(70 + i * (55 + Math.random() * 40), () => crunch('dig', 0.35 * (1 - i / (n + 1)), (900 + Math.random() * 900) * vary()));
+  later(160, () => { blip('ore', 1319, 0.18, 'triangle', 0.18, 1); later(70, () => blip('ore', 1760, 0.24, 'triangle', 0.16, 1)); });
+}
+
 /** Armour giving way: a deep boom and ringing metal. Always plays, outside every limit. */
 export function gateSound() {
   if (!bus) return;

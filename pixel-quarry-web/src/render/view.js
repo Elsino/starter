@@ -382,7 +382,9 @@ const FRAG = /* glsl */`
       if (grassTop) c *= 0.9 + 0.25 * d0.r;
 
       // damage: the block cracks in steps; a fresh hit makes the cracks glow and grow
-      vec2 wf = texelFetch(wearMap, lc >> 4, 0).rg;
+      vec4 wt4 = texelFetch(wearMap, lc >> 4, 0);
+      vec2 wf = wt4.rg;
+      int sCode = int(wt4.b * 255.0 + 0.5);                                                   // strain: level in bits 0-1, bit 4 = fin
       float w = wf.r, fl = wf.g;
       if (w > 0.0) {
         float stage = ceil(w * 7.0) / 7.0, grow = 1.0 - (pix ? 0.15 : 0.5) * fl;   // pixel art: cracks barely shrink on a hit
@@ -441,6 +443,21 @@ const FRAG = /* glsl */`
       vec3 lum = vec3(dot(col, vec3(0.3, 0.59, 0.11)));
       col = mix(col, mix(lum, col, 1.25), far * 0.6);
       if (special) col = mix(col, pal(id) * (1.05 + 0.25 * sin(time * 3.0 + bh * 6.0)), far * 0.6);
+      // strain: rock that creaks (amber) or groans (red) under its load. A steady hairline along the face that gives
+      // (the underside of a ceiling, the open sides of a fin) and a warm tint that, once it groans, breathes slowly
+      // (0.8 Hz, 1.2 Hz when critical). Only a quantized level from the texture and the time uniform: no blink, no jitter
+      int sLv = sCode & 3;
+      if (sLv > 0) {
+        vec3 sCol = sLv == 1 ? vec3(1.0, 0.70, 0.25) : vec3(1.0, 0.25, 0.15);
+        float small = smoothstep(1.8, 2.2, px);                       // a block under about 8 screen pixels: no hairline, more tint
+        float tint = mix(sLv == 1 ? 0.10 : sLv == 2 ? 0.22 : 0.30, sLv == 1 ? 0.18 : sLv == 2 ? 0.30 : 0.38, small);
+        if (sLv == 2) tint *= 1.0 + 0.27 * sin(time * 5.03);
+        else if (sLv == 3) tint *= 1.0 + 0.267 * sin(time * 7.54);
+        col = mix(col, sCol * (0.45 + 0.8 * dot(col, vec3(0.3, 0.59, 0.11))), tint);   // keeps the grain of the rock
+        float sd = (sCode & 16) != 0 ? min(mix(99.0, bl.x, step(0.5, open.x)), mix(99.0, e1.x, step(0.5, open.y))) : e1.y;
+        float th = max(2.0 * APX, 1.5 * px), saa = pix ? 0.01 : 0.5 * px;
+        col = mix(col, sCol, 0.9 * (1.0 - small) * (1.0 - smoothstep(th - saa, th + saa, sd)));
+      }
       // fog of war: rock you haven't dug near sinks into the dark
       float fogK = fogLevel(p);
       if (fogK > 0.0) {
@@ -905,13 +922,14 @@ export class View {
     const airTex = byteTex(new Uint8Array(BPC * BPC), BPC, BPC);
     const rockTex = byteTex(new Uint8Array(BPC * BPC).fill(254), BPC, BPC);
 
-    // one mesh + two 1-byte textures (material, wear) per chunk
+    // one mesh + two small textures per chunk: material (1 byte per block) and wear (4 bytes per block)
     const geo = new THREE.PlaneGeometry(CS, CS);
     this.chunkTex = []; this.chunkMesh = []; this.wearTex = []; this.host = new Uint8Array(BW * BH);
     for (let ci = 0; ci < CX * CY; ci++) {
       this.chunkTex.push(byteTex(new Uint8Array(BPC * BPC), BPC, BPC)); // one texel per block
-      const wt = new THREE.DataTexture(new Uint8Array(BPC * BPC * 2), BPC, BPC, THREE.RGFormat, THREE.UnsignedByteType);
-      wt.magFilter = wt.minFilter = THREE.NearestFilter; wt.generateMipmaps = false; wt.unpackAlignment = 1; wt.needsUpdate = true;
+      // per block: R cracks, G hit flash, B strain code (level 0-3 in bits 0-1, bit 4 = fin), A unused
+      const wt = new THREE.DataTexture(new Uint8Array(BPC * BPC * 4), BPC, BPC, THREE.RGBAFormat, THREE.UnsignedByteType);
+      wt.magFilter = wt.minFilter = THREE.NearestFilter; wt.generateMipmaps = false; wt.unpackAlignment = 4; wt.needsUpdate = true;
       this.wearTex.push(wt);
     }
     for (let ci = 0; ci < CX * CY; ci++) {
@@ -1077,19 +1095,22 @@ export class View {
     };
   }
 
-  /** A few grains falling from the bottom of a cracked block. */
-  crumble(ci, bi) {
+  /** A few grains falling from the bottom of a cracked block (side -1 / 1: off its left / right face instead;
+   *  lift brightens them, so grit from groaning rock shows against the dark of the cave). */
+  crumble(ci, bi, side = 0, lift = 0) {
     const x0 = (ci % CX) * CS + (bi & 15) * 16, y0 = ((ci / CX) | 0) * CS + (bi >> 4) * 16;
     const id = this.game.field.get(x0, y0);
     if (!id) return;
     const c = this.rawColors[id];
     for (let n = 0; n < 2; n++) {
       const k = this.dNext; this.dNext = (k + 1) % this.debrisMax;
-      this.dPos[k * 3] = x0 + 2 + Math.random() * 12; this.dPos[k * 3 + 1] = -(y0 + 15);
+      if (side) { this.dPos[k * 3] = x0 + (side < 0 ? -1 : 17); this.dPos[k * 3 + 1] = -(y0 + 2 + Math.random() * 12); }
+      else { this.dPos[k * 3] = x0 + 2 + Math.random() * 12; this.dPos[k * 3 + 1] = -(y0 + 15); }
+      this.dPos[k * 3 + 2] = 0;   // the pool starts at z = -1e6 (outside the camera's depth range): bring the grain in
       this.dVel[k * 2] = (Math.random() - 0.5) * 20; this.dVel[k * 2 + 1] = -Math.random() * 30;
       this.dLife[k] = 0.5 + Math.random() * 0.6;
-      const sh = 0.6 + Math.random() * 0.4;
-      this.dCol[k * 3] = c[0] * sh; this.dCol[k * 3 + 1] = c[1] * sh; this.dCol[k * 3 + 2] = c[2] * sh;
+      const sh = 0.6 + Math.random() * 0.4 + lift;
+      this.dCol[k * 3] = c[0] * sh + lift * 0.3; this.dCol[k * 3 + 1] = c[1] * sh + lift * 0.25; this.dCol[k * 3 + 2] = c[2] * sh + lift * 0.2;
     }
   }
 
@@ -1301,14 +1322,20 @@ export class View {
       if (a[bi] === 0) { fl[i] = fl[fl.length - 1]; fl.pop(); }
       else if (Math.random() < 0.02 * this.particles && f.wear[ci][bi] > 120) this.crumble(ci, bi);
     }
-    // crack and flash textures (16×16 per chunk: cheap)
+    // crack, flash and strain textures (16×16 per chunk: cheap). Strain only marks a chunk when a block's
+    // level changes (4 levels), so a straining ceiling costs an upload a few times in its life, not every frame
+    this.wearUploads = 0;
     while (f.wearList.length) {
       const ci = f.wearList.pop();
       f.wearFlag[ci] = 0;
       if (!f.wear[ci]) continue;
-      const wt = this.wearTex[ci], d = wt.image.data, w = f.wear[ci], a = f.flash[ci];
-      for (let k = 0; k < BPC * BPC; k++) { d[k * 2] = w[k]; d[k * 2 + 1] = a[k]; }
-      wt.needsUpdate = true;
+      const wt = this.wearTex[ci], d = wt.image.data, w = f.wear[ci], a = f.flash[ci], lv = f.strainLv;
+      const bx0 = (ci % CX) * BPC, by0 = ((ci / CX) | 0) * BPC;
+      for (let k = 0; k < BPC * BPC; k++) {
+        const X = bx0 + (k & (BPC - 1)), Y = by0 + (k >> 4);
+        d[k * 4] = w[k]; d[k * 4 + 1] = a[k]; d[k * 4 + 2] = X < BW && Y < BH ? lv[Y * BW + X] : 0;
+      }
+      wt.needsUpdate = true; this.wearUploads++;
     }
     // badly cracked blocks shed a little grit now and then
     this.gritT = (this.gritT || 0) + dt;
@@ -1319,6 +1346,24 @@ export class View {
         if (!w || !this.chunkMesh[ci].visible) continue;
         const bi = (Math.random() * 256) | 0;
         if (w[bi] > 150) this.crumble(ci, bi);
+      }
+    }
+
+    // groaning rock sheds grit: the structures in f.hot (seen ones only), at most 8 grains (4 puffs) a frame
+    const hot = f.hot;
+    if (hot.length && this.particles && dt > 0) {
+      const hw = this.w / 2 / this.zoom + 32, hh = this.h / 2 / this.zoom + 32;
+      let rate = 0;
+      for (const e of hot) rate += e.lv >= 3 ? 6 : 3;
+      this.hotAcc = Math.min(4, (this.hotAcc || 0) + dt * rate * this.particles);
+      for (let n = 0; n < 4 && this.hotAcc >= 1; n++) {
+        this.hotAcc -= 1;
+        const e = hot[(this.hotI = ((this.hotI || 0) + 1) % hot.length)];
+        if (Math.abs((e.x0 + e.x1 + 1) * 8 - this.camX) > hw + (e.x1 - e.x0) * 8 || Math.abs((e.y0 + e.y1 + 1) * 8 - this.camY) > hh + (e.y1 - e.y0) * 8) continue;
+        const X = e.x0 + ((Math.random() * (e.x1 - e.x0 + 1)) | 0), Y = e.y0 + ((Math.random() * (e.y1 - e.y0 + 1)) | 0);
+        if ((f.strainLv[Y * BW + X] & 3) < 2) continue;       // not (or no longer) shown as groaning
+        const ci = (Y >> 4) * CX + (X >> 4), bi = ((Y & 15) << 4) | (X & 15);
+        this.crumble(ci, bi, e.fin ? (f.openAt(X - 1, Y) ? -1 : 1) : 0, 0.5);
       }
     }
 

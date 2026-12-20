@@ -28,7 +28,8 @@ h1,h2,.num,button{font-family:"Lilita One",Nunito,system-ui,sans-serif;font-weig
 .pop.crystal{color:#e2b6ff;font-size:34px;text-shadow:0 3px 0 #3a0a5a,0 0 20px rgba(200,120,255,.9)}
 #flyLayer{position:fixed!important;inset:0;z-index:30;pointer-events:none;overflow:hidden;contain:strict}
 #flyLayer .coin.flycoin,.coin.flycoin{position:fixed;z-index:30;width:16px;height:16px;pointer-events:none}
-.pop.cavein{color:#e9d9c4;font-size:22px;text-shadow:0 3px 0 #3a2a1c,0 0 12px rgba(0,0,0,.7)}
+.pop.cavein{color:#ff6a4d;font-size:22px;text-shadow:0 3px 0 #4a1008,0 0 12px rgba(0,0,0,.7)}
+.pop.demolish{color:#ffd34d;font-size:24px;text-shadow:0 3px 0 #4a2a06,0 0 14px rgba(255,200,60,.8)}
 .pop.node{color:#8ff7e6;font-size:24px;text-shadow:0 3px 0 #0b4a44,0 0 16px rgba(80,255,220,.8)}
 .pop.relic{color:#fff1d0;font-size:26px;text-shadow:0 3px 0 #5a4020,0 0 16px rgba(215,226,255,.8)}
 .pop.critter{color:#ffc27a;font-size:22px;text-shadow:0 2px 0 #4a2006,0 0 12px rgba(255,160,80,.7)}
@@ -237,6 +238,7 @@ h4.paths{margin:4px 0 -2px;font:700 12px Nunito,sans-serif;color:var(--cyan);tex
 #mapWrap{display:grid;grid-template-columns:auto 1fr;gap:10px;margin-bottom:14px}
 #mmBox{position:relative;width:100px;height:250px;border:2px solid var(--line);border-radius:6px;overflow:hidden;cursor:pointer}
 #minimap{width:100%;height:100%;image-rendering:pixelated;display:block;touch-action:none}
+#mmHot{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;pointer-events:none}
 #mmView{position:absolute;border:2px solid var(--gold);border-radius:3px;pointer-events:none;box-shadow:0 0 0 999px rgba(0,0,0,.25)}
 #mmLayers{position:relative}
 #mmLayers{height:250px}
@@ -481,7 +483,7 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
       <small id="toCenter">6,371 km to the center of the Earth</small>
     </div>
     <div id="mapWrap">
-      <div id="mmBox"><canvas id="minimap" aria-label="Minimap: click to jump"></canvas><div id="mmView"></div></div>
+      <div id="mmBox"><canvas id="minimap" aria-label="Minimap: click to jump"></canvas><canvas id="mmHot" aria-hidden="true"></canvas><div id="mmView"></div></div>
       <div id="mmLayers"></div>
     </div>
     <div class="goals-h"><h2>Goals</h2><button id="panelJournal" type="button">Journal</button></div>

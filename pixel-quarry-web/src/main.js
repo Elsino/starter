@@ -5,7 +5,8 @@ import { View } from './render/view.js';
 import { Hud } from './ui/hud.js';
 import { startAudio, frameSounds, buySound, boomSound, caveInSound, clickSound, setMuted, isMuted, suspendAudio, setMusicDepth, setMusicLayer, outputLevel,
   critSound, drillSound, bombDropSound, chestSound, crystalSound, comboSound, setLaserHum, laserWobble,
-  splitSound, splashSound, slideSound, critterSound, relicSound, goalSound, achievementSound, quakeSound, gateSound, sealSound } from './audio/sfx.js';
+  splitSound, splashSound, slideSound, critterSound, relicSound, goalSound, achievementSound, quakeSound, gateSound, sealSound,
+  creakSound, demolishSound } from './audio/sfx.js';
 import { loadSettings, saveSettings, applyAudio, SettingsUI } from './ui/settings.js';
 import { saveGame, loadGame, deleteSave, within, exportSave, importSave, claimSaveLock } from './save/save.js';
 import { isOre, GOLD, DIAMOND, GATES, LAYERS, WORLD, layerAt, kmAt } from './core/materials.js';
@@ -51,6 +52,14 @@ async function start(hotData = {}) {
   const view = new View(canvas, game);
   window.pq = { game, view, meta }; // handy in the browser console: pq.game.eco.coins = 1e6
   const buzz = (p) => { if (settings.haptics && navigator.vibrate) try { navigator.vibrate(p); } catch {} };
+  /** True the first time a tip is asked for (remembered across games and sessions). */
+  const tipsShown = new Set();
+  const firstTip = (key) => {
+    if (tipsShown.has(key)) return false;
+    tipsShown.add(key);
+    try { if (localStorage.getItem(key) === '1') return false; localStorage.setItem(key, '1'); } catch { /* private mode */ }
+    return true;
+  };
   const refreshMods = () => { game.eco.mods = makeMods(meta, rule); game.eco.recompute(); };
   const selectWeapon = (w) => {
     if (!game.eco.has(w)) {
@@ -487,7 +496,7 @@ async function start(hotData = {}) {
   let running = false, acc = 0, last = performance.now();
   const popups = new Popups(document.getElementById('stage'));
   const coinChip = document.getElementById('coinChip'), digHint = document.getElementById('digHint');
-  let popWait = 0, drillWait = 0, splitWait = 0, splashWait = 0, slideWait = 0, buzzWait = 0, caveWait = 0, lastMoved = 0;
+  let popWait = 0, drillWait = 0, splitWait = 0, splashWait = 0, slideWait = 0, buzzWait = 0, caveWait = 0, creakWait = 0, lastMoved = 0;
   const onScreen = (x, y) => {
     const sx = (x - view.camX) * view.zoom + view.w / 2, sy = (y - view.camY) * view.zoom + view.h / 2;
     return sx > 80 && sx < view.w - 10 && sy > 90 && sy < view.h - 10 ? [sx, sy] : null;
@@ -641,7 +650,7 @@ async function start(hotData = {}) {
       if (f.moved > lastMoved && (slideWait -= frame) <= 0) { slideSound(); slideWait = 0.25; }
       lastMoved = f.moved;
     } else setLaserHum(false);
-    splitWait -= frame; splashWait -= frame; buzzWait -= frame; caveWait -= frame;
+    splitWait -= frame; splashWait -= frame; buzzWait -= frame; caveWait -= frame; creakWait -= frame;
     if ((ore === GOLD || ore === DIAMOND) && view.shakeOn) view.shake = Math.max(view.shake, 0.4);
     if (running && ore >= GOLD && buzzWait <= 0) { buzz(15); buzzWait = 0.3; }
     // chests, crystals, combos and everything new
@@ -700,19 +709,35 @@ async function start(hotData = {}) {
         view.pulse(n.x, n.y, 60);
         if (view.shakeOn) view.shake = Math.max(view.shake, 0.5);
       } else if (n.type === 'cavein') {
-        if (caveWait <= 0) {
-          caveInSound(n.n); caveWait = 0.3; buzz([20, 20, 40]);
-          // brought down by a hit while it groaned: a demolition, paid; on its own: a cave-in (only the big ones say so)
-          if (p && settings.popups && n.wild === false) popups.spawn(p[0], p[1], `Demolished! +${fmt(n.amount || 0)}`, 'chest');
-          else if (p && settings.popups && n.n >= 4) popups.spawn(p[0], p[1], 'Cave-in!', 'cavein');
-        }
-        // shake by distance from the middle of the screen, and never more than a firm rumble: frequent
-        // cave-ins must not keep the picture buzzing
-        if (view.shakeOn) {
-          const near = Math.max(0, 1 - Math.hypot((n.x - view.camX) / hw, (n.y - view.camY) / hh) / 1.6);
-          view.shake = Math.max(view.shake, Math.min(0.6, (0.25 + 0.06 * n.n) * near));
+        // how close to the middle of the screen: far-off cave-ins rumble less (frequent ones must not keep the picture buzzing)
+        const near = Math.max(0, 1 - Math.hypot((n.x - view.camX) / hw, (n.y - view.camY) / hh) / 1.6);
+        if (n.wild === false) {
+          // brought down by a hit while it groaned: a demolition, paid
+          if (caveWait <= 0) { demolishSound(n.n); caveWait = 0.3; }
+          if (p && buzzWait <= 0) { buzz(20); buzzWait = 0.15; }
+          if (p && settings.popups) popups.spawn(p[0], p[1], `Demolished! +${fmt(n.amount || 0)}`, 'demolish');
+          if (view.shakeOn) view.shake = Math.max(view.shake, 0.2 * near);
+        } else {
+          // it gave way on its own: a cave-in, no pay (only the big ones say so)
+          if (caveWait <= 0) { caveInSound(n.n); caveWait = 0.3; }
+          if (p && buzzWait <= 0) { buzz([40, 30, 80]); buzzWait = 0.3; }
+          if (p && settings.popups && n.n >= 4) popups.spawn(p[0], p[1], 'Cave-in!', 'cavein');
+          if (view.shakeOn) view.shake = Math.max(view.shake, Math.min(1, 0.25 + 0.05 * n.n) * near);
+          if (p && hud.toastTimer <= 0 && firstTip('pq-tip-wild')) hud.toast('Cave-in!', 'Rubble refills your tunnels', 4);
         }
         if (view.particles) view.burst(n.x, n.y, [0.55, 0.5, 0.45], Math.min(30, 6 + 3 * n.n));
+      } else if (n.type === 'creak') {
+        // rock that begins to creak (level 1) or groan (level 2): heard where it is (panned), at half volume when
+        // you cannot see it or it is off screen; nothing beyond a screen away. At most one every 0.5 s
+        const dx = (n.x - view.camX) / hw, dy = (n.y - view.camY) / hh, inView = Math.abs(dx) <= 1 && Math.abs(dy) <= 1;
+        const nearby = Math.abs(dx) <= 3 && Math.abs(dy) <= 3;   // within one screen of the view
+        if (nearby && creakWait <= 0) {
+          creakSound(dx, n.level, n.seen && inView ? 1 : 0.5); creakWait = 0.5;
+          if (n.level >= 2 && n.seen && p && buzzWait <= 0) { buzz(15); buzzWait = 0.3; }
+        }
+        if (n.level >= 2 && n.seen && p && hud.toastTimer <= 0 && firstTip('pq-tip-groan')) {
+          hud.toast(n.fin ? 'Cracking wall!' : 'Cracking ceiling!', 'Hit it while it glows red for a Demolition bonus, or it caves in on its own', 6);
+        }
       } else if (n.type === 'steam') {
         if (splashWait <= 0) { splashSound(true); splashWait = 0.12; }
         if (view.particles) for (let k = 0; k < n.pts.length; k += 2) view.burst(n.pts[k], n.pts[k + 1], [0.85, 0.9, 0.95], 6, true);

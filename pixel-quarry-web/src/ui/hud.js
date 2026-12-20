@@ -99,6 +99,11 @@ export class Hud {
     this.mmImg = this.mmCtx.createImageData(this.mm.width, this.mm.height);
     this.mmRow = 0;
     this.mmView = $('mmView');
+    // groaning rock about to give way (level 3): steady red dots on a layer of their own, redrawn at 4 Hz
+    this.mmHot = $('mmHot');
+    this.mmHot.width = this.mm.width; this.mmHot.height = this.mm.height;
+    this.mmHotCtx = this.mmHot.getContext('2d');
+    this.mmHotT = 0; this.mmHotKey = '';
     // layer labels beside the minimap, pushed apart where the real layers sit close together
     const labels = [...LAYERS, { name: 'Center', from: CENTER_Y, km: EARTH_KM }];
     const tops = labels.map((l) => (l.from / H) * 250 - 6);
@@ -244,6 +249,23 @@ export class Hud {
     this.mmCtx.putImageData(this.mmImg, 0, 0);
   }
 
+  /** The minimap's red dots for critical (level 3) structures in field.hot. Steady: drawn only when the set changes. */
+  minimapHot(dt) {
+    if ((this.mmHotT += dt) < 0.25) return;
+    this.mmHotT = 0;
+    const pts = [];
+    for (const e of this.game.field.hot) if (e.lv >= 3) pts.push(Math.floor(((e.x0 + e.x1 + 1) * BLOCK / 2) / 20), Math.floor(((e.y0 + e.y1 + 1) * BLOCK / 2) / 20));
+    const key = pts.join(',');
+    if (key === this.mmHotKey) return;
+    this.mmHotKey = key;
+    const c = this.mmHotCtx;
+    c.clearRect(0, 0, this.mmHot.width, this.mmHot.height);
+    for (let i = 0; i < pts.length; i += 2) {
+      c.fillStyle = '#3a0804'; c.fillRect(pts[i] - 2, pts[i + 1] - 2, 5, 5);
+      c.fillStyle = '#ff4a2e'; c.fillRect(pts[i] - 1, pts[i + 1] - 1, 3, 3);
+    }
+  }
+
   toast(title, sub, secs = 4) {
     const t = this.el.toast;
     t.innerHTML = '';
@@ -337,6 +359,7 @@ export class Hud {
 
   update(dt) {
     this.minimapStep();
+    this.minimapHot(dt);
     this.drawRuler();
     if (this.toastTimer > 0) { this.toastTimer -= dt; if (this.toastTimer <= 0) this.el.toast.hidden = true; }
     const v = this.view;

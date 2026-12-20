@@ -13,6 +13,7 @@ export const TNT_RADIUS = 40;
 const WATCH_CAP = 4000;     // structures (block indices) strainStep keeps an eye on
 const RUN_MAX = 48;         // widest ceiling run measured, in blocks (24 each way from where it is looked at)
 const FIN_MAX = 24;         // tallest fin measured, in blocks
+const HOT_MAX = 32;         // groaning structures the renderer is told about (grit, minimap)
 /** What strainStep found at a block: nothing to hold up, a ceiling run, or a fin (a thin wall between two shafts). */
 export const NONE = 0, CEILING = 1, FIN = 2;
 // A falling slab block carries one number in field.loose: (fell << 10) | (wild << 9) | (controlled << 8) | eventId.
@@ -69,6 +70,10 @@ export class Field {
     this.tick = 1;             // strainStep calls so far (20 a second)
     this.drops = [];           // structures that failed this step: { x, y, n, wild, fin, id, cells: [material, row, …], warn (s it showed CREAK or worse) }
     this.creaks = [];          // structures that rose to CREAK or GROAN this step: x, y, level, seen, fin, …
+    // for the renderer only (never read by the simulation): seen structures that groan or worse, rebuilt at 4 Hz.
+    // hot = [{ lv, fin, x0, y0, x1, y1 }] in blocks, at most HOT_MAX, the worst first (grit, minimap dots)
+    this.hot = [];
+    this.hotMap = new Map();   // first block of a structure -> its latest hot entry (with the tick it was measured)
     this.noWatch = false;
     this.loose = new Map();    // slab blocks falling right now: block index -> looseFlags (rows fallen, wild, controlled, cave-in id)
     this.caveSeq = 0;          // id of the last cave-in (8 bits): every slab block of one cave-in carries it
@@ -195,6 +200,7 @@ export class Field {
   strainStep(rand, mulFn = () => 1, budget = 80, dt = 0.05) {
     const S = STRAIN, tick = ++this.tick, st = this.strain;
     for (const [k, t] of this.ctl) { if (t <= 1) this.ctl.delete(k); else this.ctl.set(k, t - 1); }
+    if (tick % 5 === 0) this.rebuildHot();
     if (!this.watch.size) return;
     const list = [];
     for (const k of this.watch) { list.push(k); if (list.length >= budget) break; }
@@ -238,6 +244,13 @@ export class Field {
         st[c] = v; this.stamp[c] = tick; this.creakAt[c] = v >= S.CREAK ? creak : 0;
         this.setLevel(c, code);
       }
+      if (lv >= 2) {
+        // the renderer's list of groaning structures (only ones you can see)
+        let seen = false;
+        for (const c of cells) if (this.seen[c]) { seen = true; break; }
+        if (seen) this.hotMap.set(cells[0], fin ? { lv, fin, x0: s0.x0, y0: s0.top, x1: s0.x1, y1: s0.bot, t: tick }
+          : { lv, fin, x0: s0.a, y0: s0.r, x1: s0.b, y1: s0.r, t: tick });
+      }
       if (lv > lv0 && lv <= 2) {
         const cx = fin ? (s0.x0 + s0.x1 + 1) / 2 : (s0.a + s0.b + 1) / 2, cy = fin ? s0.top : s0.r;
         let seen = 0;
@@ -248,6 +261,21 @@ export class Field {
       // still something to follow: it is straining, or easing off below CREAK (creaked rock that holds stays as it is)
       if (s0.over > 1 || (v > 0 && v < S.CREAK)) this.watch.add(k);
     }
+  }
+
+  /** Rebuilds field.hot from the structures measured lately: an entry stays while its first block still shows
+   *  strains at GROAN or worse and was last measured as part of that same structure. The worst (level 3) come first. */
+  rebuildHot() {
+    const out = [];
+    for (const [k, e] of this.hotMap) {
+      const v = this.strain[k];
+      if (v < STRAIN.GROAN || this.stamp[k] !== e.t) { this.hotMap.delete(k); continue; }
+      e.lv = v >= STRAIN.CRIT ? 3 : 2;
+      out.push(e);
+    }
+    out.sort((p, q) => q.lv - p.lv);
+    if (out.length > HOT_MAX) out.length = HOT_MAX;
+    this.hot = out;
   }
 
   /** Adds `amt` strain (at most SHOCK_CAP) to block k and watches it: kept only if it is part of a structure. */

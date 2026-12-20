@@ -58,7 +58,14 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
   on the load. Rubble keeps the toughness of the rock it came from: soil and clay rubble break in a hit, mantle
   rubble takes 2, lower-mantle rubble 7 and iron slag 15 (about a third of the rock, and it pays less per hit
   than the rock did). Ore, chests and other finds never fall (they hold rock up). Rubble heaps slide into
-  slopes of about 45 to 60 degrees, steeper than sand
+  slopes of about 45 to 60 degrees, steeper than sand.
+  You see it coming: rock you have seen that creaks gets a thin amber line along the face that gives (the
+  underside of a ceiling, the open sides of a fin) and a faint warm tint; once it groans the line turns red and
+  the tint breathes slowly (0.8 Hz, 1.2 Hz when it is about to fall) while grit trickles off it, and the minimap
+  marks those about to fall with a steady red dot. Zoomed far out (a block under 8 screen pixels) the line gives
+  way to a stronger tint. Creaks and groans are heard from where they are (panned left or right, at half volume
+  for rock you cannot see or that is off screen); a demolition cracks, clatters and pays with a gold popup, a
+  wild cave-in rumbles with a red one
 - **Liquids**: water and lava fall, slide and flow sideways; water with more water on top is pushed out, so
   pools level out and pour into any tunnel you open. Water on the surface only runs toward the nearest drop it
   can reach (up to 16 blocks along its row), or away from a taller column that pushes it along a flat tunnel,
