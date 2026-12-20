@@ -137,3 +137,16 @@ test('an armed seal keeps its health through a save, and an old save arms on the
   assert.ok(o.seals[0] && o.seals[0].hp === o.seals[0].max, 'armed at full health');
   assert.equal(o.floor, 0);
 });
+
+test('a restored armed seal shows its cracks on chunks generated after the load', () => {
+  const g = armed();
+  const s = g.seals[0];
+  g.field.hitBlock(60, ROW, Math.floor(s.max / 2)); g.step(1 / 60);
+  const h = new Game(20261220);
+  h.restore(structuredClone(g.snapshot()));
+  while (h.generate(5) > 0); // the browser generates the field a few chunks at a time
+  for (let bx = 1; bx < 124; bx++) {
+    const c = h.field.chunkOf(bx, ROW);
+    assert.equal(h.field.wear[c.ci][c.bi], s.wear, `cracks at bx ${bx}`);
+  }
+});

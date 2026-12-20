@@ -725,7 +725,7 @@ async function start(hotData = {}) {
         let seen = false;
         try { seen = localStorage.getItem('pq-tip-armed') === '1'; localStorage.setItem('pq-tip-armed', '1'); } catch { /* private mode */ }
         hud.toast('The seal is cracking open!', seen ? `Floor ${n.floor}: break through it`
-          : 'Break through it: every hit anywhere on the seal wears it down (the laser twice as hard). The bar at the top shows what is left', seen ? 3 : 6);
+          : 'Break through it: every hit anywhere on the seal wears it down (the laser twice as hard). The seal bar shows what is left', seen ? 3 : 6);
         if (view.shakeOn) view.shake = Math.max(view.shake, 0.5);
         for (let k = 0; k < 3; k++) view.pulse(view.camX + (k - 1) * hw * 0.7, n.y + 8, 70);
       } else if (n.type === 'gateOpen') {
