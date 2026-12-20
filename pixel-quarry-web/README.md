@@ -46,7 +46,8 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
   clay 4, mantle 5 to 6) or rests on a badly cracked block breaks loose, falls as a slab and lands as rubble
   that you dig out again (quick to break, pays little). Chains are small and rare
 - **Liquids**: water and lava fall, slide and flow sideways; water with more water on top is pushed out, so
-  pools level out and pour into any tunnel you open. Balls and every other shot lose most of their speed when
+  pools level out and pour into any tunnel you open. Water on the surface only runs toward the nearest drop it
+  can reach (up to 16 blocks along its row) and otherwise lies still, so it never jitters back and forth. Balls and every other shot lose most of their speed when
   they hit a liquid and drift slowly through it (lava also melts them). Lava touching water sets into rock with
   a burst of steam; blasts shove liquid outward and boil the water close to them; falling slabs and sand push
   water out of their way

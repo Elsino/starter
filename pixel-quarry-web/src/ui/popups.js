@@ -10,6 +10,20 @@ export class Popups {
       parent.appendChild(el);
       this.els.push(el);
     }
+    Popups.layer();
+  }
+
+  /** A fixed, full-window layer for flying coins. Body is a grid: anything appended to it directly would
+   *  become a grid item, add a row and resize the stage (which blanks the canvas for a frame). */
+  static layer() {
+    let l = document.getElementById('flyLayer');
+    if (!l) {
+      l = document.createElement('div');
+      l.id = 'flyLayer'; l.setAttribute('aria-hidden', 'true');
+      l.style.cssText = 'position:fixed;inset:0;z-index:30;pointer-events:none;overflow:hidden;contain:strict';
+      document.body.appendChild(l);
+    }
+    return l;
   }
 
   /** A small coin that flies from (sx, sy) to the coin counter, so rewards visibly land in your purse. */
@@ -18,7 +32,7 @@ export class Popups {
     const r = target.getBoundingClientRect(), el = document.createElement('i');
     el.className = 'coin flycoin'; el.setAttribute('aria-hidden', 'true');
     el.style.left = sx + 'px'; el.style.top = sy + 'px';
-    document.body.appendChild(el);
+    Popups.layer().appendChild(el);
     this.flying = (this.flying || 0) + 1;
     const dx = r.left + 14 - sx, dy = r.top + r.height / 2 - sy;
     const a = el.animate([

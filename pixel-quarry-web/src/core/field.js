@@ -7,6 +7,7 @@ import { SPREAD } from './generator.js';
 
 const MAX_EVENTS = 6000;
 const BPC_SHIFT = SHIFT - BSHIFT; // log2(blocks per chunk side)
+const FLOW_LOOK = 16;       // how far (blocks) surface liquid looks along its row for a drop to run to
 export const TNT_RADIUS = 40;
 
 export class Field {
@@ -271,14 +272,25 @@ export class Field {
           if (by + 1 < BH && this.block(sx, by + 1) === AIR) { tx = sx; ty = by + 1; break; } // slide down a slope
         }
         if (tx < 0 && isFluid(id)) {
-          // liquids flow sideways: a block with liquid on top of it is pushed out (so pools level out),
-          // a block on the surface wanders a few steps and then lies still
+          // liquids flow sideways: a block with liquid on top of it is pushed out (so pools level out);
+          // a block on the surface only runs toward the nearest drop it can reach (FLOW_LOOK blocks at most)
+          // and otherwise lies still, so it never wanders back and forth
           const pressed = by > 0 && isFluid(this.block(bx, by - 1));
           const c = this.chunkOf(bx, by);
-          for (const dx of [d, -d]) {
-            const sx = bx + dx;
-            if (sx < 1 || sx >= BW - 1 || this.block(sx, by) !== AIR) continue;
-            if (pressed || this.hp[c.ci][c.bi] > 0) { if (!pressed) this.hp[c.ci][c.bi]--; tx = sx; ty = by; break; }
+          if (pressed) {
+            for (const dx of [d, -d]) {
+              const sx = bx + dx;
+              if (sx < 1 || sx >= BW - 1 || this.block(sx, by) !== AIR) continue;
+              tx = sx; ty = by; break;
+            }
+          } else if (this.hp[c.ci][c.bi] > 0) {
+            let best = 99, bdx = 0;
+            for (const dx of [d, -d]) {
+              for (let s = 1, sx = bx + dx; s <= FLOW_LOOK && sx >= 1 && sx < BW - 1 && this.block(sx, by) === AIR; s++, sx += dx) {
+                if (by + 1 < BH && this.block(sx, by + 1) === AIR) { if (s < best) { best = s; bdx = dx; } break; }
+              }
+            }
+            if (bdx) { this.hp[c.ci][c.bi]--; tx = bx + bdx; ty = by; }
           }
         }
       }
@@ -288,6 +300,12 @@ export class Field {
       this.moved++;
       this.active.add(ty * BW + tx);
       this.wake(bx, by);
+      if (isFluid(id) && by > 0) {
+        // the cell it left may be a new drop for surface liquid further along the row above
+        for (let x = Math.max(1, bx - FLOW_LOOK), x1 = Math.min(BW - 2, bx + FLOW_LOOK), k1 = (by - 1) * BW; x <= x1; x++) {
+          if (x !== bx && isFluid(this.block(x, by - 1))) this.active.add(k1 + x);
+        }
+      }
     }
   }
 
@@ -338,9 +356,9 @@ export class Field {
     const bi = ((by & (BPC - 1)) << BPC_SHIFT) | (bx & (BPC - 1));
     if (id === SEAL || (id === GATE && !this.gateOpen[gateAtRow(by)])) { // sealed: it only flashes
       this.sealBumps++;
+      // a soft pulse, and only once the last one has faded: balls rattling on it must not strobe the row
       const fl = this.flash[ci];
-      if (fl[bi] === 0) this.flashList.push(ci * 256 + bi);
-      fl[bi] = Math.max(fl[bi], 120); this.markWear(ci);
+      if (fl[bi] < 24) { if (fl[bi] === 0) this.flashList.push(ci * 256 + bi); fl[bi] = 70; this.markWear(ci); }
       return 0;
     }
     if (id === GATE) { // gate armour: the hit goes to the gate's shared health pool

@@ -43,6 +43,7 @@ const WALL_FRAG = /* glsl */`
   uniform sampler2D map, nearMap, farMap; uniform float time, dim;   // dim 1: the dark cavern style
   uniform vec3 cam;                       // camera x, y and zoom
   uniform vec4 lights[${NL}];             // x, y, radius, strength
+  uniform float lightRip[${NL}];          // how much each light ripples the flooded cave (0 for a resting ball)
   uniform vec4 pulses[${NP}];             // x, y, age (s), blast radius
   in vec2 vUv; in vec2 vWorld; out vec4 outColor;
   const vec2 FIELD = vec2(${W}.0, ${H}.0);
@@ -79,9 +80,10 @@ const WALL_FRAG = /* glsl */`
       vec2 d = l.xy - p; float dist = length(d);
       float a = l.w / (1.0 + dist * dist / (l.z * l.z)) * smoothstep(l.z * 4.0, l.z * 2.0, dist);
       Ls += a; Ld += d / (dist + 1.0) * a;
-      rip += sin(dist * 0.32 - time * 9.0) * a * smoothstep(2.0, 18.0, dist);
+      rip += sin(dist * 0.32 - time * 9.0) * a * smoothstep(2.0, 18.0, dist) * lightRip[i];
     }
     Ls *= under;
+    if (Ls > 1.0) Ls = 1.0 + 0.6 * (1.0 - exp(-(Ls - 1.0) / 0.6));   // many lights together saturate softly instead of flaring
     float aq = under * (1.0 - smoothstep(560.0, 680.0, p.y));
     warp += normalize(Ld + 1e-4) * rip * aq * 2.5;
 
@@ -469,14 +471,14 @@ export function makeBackground(gen, seed, skyAbove) {
     fill: ['#04192a', '#12091f', '#04170f', '#0a0a24', '#2a0802', '#5a2c06'],
     rim: ['rgba(140,225,255,', 'rgba(230,140,255,', 'rgba(120,255,180,', 'rgba(150,160,255,', 'rgba(255,160,70,', 'rgba(255,245,200,'],
   });
-  const lights = new Float32Array(NL * 4), pulses = new Float32Array(NP * 4), cam = { value: new THREE.Vector3(W / 2, 400, 1) };
+  const lights = new Float32Array(NL * 4), lightRip = new Float32Array(NL), pulses = new Float32Array(NP * 4), cam = { value: new THREE.Vector3(W / 2, 400, 1) };
   const dim = { value: 1 };
   // depth-tested: the view first marks solid rock in the depth buffer, so the GPU skips this
   // (expensive) shader for every pixel that is hidden behind rock anyway
   const wall = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3, transparent: true, depthTest: true, depthWrite: false,
     uniforms: { map: { value: wallTex }, nearMap: { value: nearMap }, farMap: { value: farMap }, time, cam, dim,
-      lights: { value: lights }, pulses: { value: pulses } },
+      lights: { value: lights }, lightRip: { value: lightRip }, pulses: { value: pulses } },
     vertexShader: WALL_VERT, fragmentShader: WALL_FRAG,
   }));
   wall.position.set(W / 2, -H / 2, 0);
@@ -576,7 +578,7 @@ export function makeBackground(gen, seed, skyAbove) {
 
   const span = W + 3000;
   return {
-    group, lights, pulses, night, dim, weather: true,
+    group, lights, lightRip, pulses, night, dim, weather: true,
     update(t, camX, camY = 400, zoom = 1) {
       time.value = t;
       cam.value.set(camX, camY, zoom);

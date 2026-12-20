@@ -379,7 +379,7 @@ const FRAG = /* glsl */`
       vec2 wf = texelFetch(wearMap, lc >> 4, 0).rg;
       float w = wf.r, fl = wf.g;
       if (w > 0.0) {
-        float stage = ceil(w * 7.0) / 7.0, grow = 1.0 - 0.5 * fl;
+        float stage = ceil(w * 7.0) / 7.0, grow = 1.0 - (pix ? 0.15 : 0.5) * fl;   // pixel art: cracks barely shrink on a hit
         c *= 1.0 - 0.25 * stage;
         vec2 cq = bl - (vec2(5.0) + 6.0 * vec2(bh2, bh));
         float aa = pix ? 0.02 : max(fwidth(pr.x), 0.03), crackA = 0.0, rimA = 0.0;
@@ -404,7 +404,7 @@ const FRAG = /* glsl */`
         diff *= 1.0 - 0.6 * crackA;
         c = mix(c, c * 0.1, crackA);
         c *= 1.0 + 0.18 * (rimA - crackA);                                                    // lit lips of the fracture
-        c += crackA * fl * vec3(1.0, 0.5, 0.15) * 1.4;                                        // a fresh fracture glows hot
+        c += crackA * fl * vec3(1.0, 0.5, 0.15) * (pix ? 0.6 : 1.4);                          // a fresh fracture glows hot
       }
 
       vec3 col;
@@ -446,7 +446,11 @@ const FRAG = /* glsl */`
       col = mix(col, col * vec3(0.32, 0.38, 0.6), night.x * sk * (glow ? 0.3 : 1.0));
       col *= 1.0 - 0.18 * night.y * sk;
       col += rune * runeCol * 1.2;
-      col += fl * 0.2 * vec3(1.0, 0.9, 0.75);                                                 // the whole block flashes when hit
+      // the whole block flashes when hit (gates and seals only softly: balls rattle on them for a long time);
+      // in pixel art a gentle brightening rather than a white wash, so a block under a stream of hits does not strobe
+      float flK = (id > 24.5 && id < 26.5) ? 0.4 : 1.0;
+      if (pix) col *= 1.0 + 0.25 * fl * flK;
+      else col += fl * 0.2 * flK * vec3(1.0, 0.9, 0.75);
       outColor = vec4(col, 1.0);
       return;
     }
@@ -764,6 +768,70 @@ function byteTex(data, w, h) {
   return t;
 }
 
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/** Lights that follow balls. A ball keeps its slot while it stays among the nearest (with some
+ *  hysteresis), new lights fade in, and a light whose ball died or lost its place fades out where it
+ *  was, so pools of light never pop on or off in one frame. */
+class LightSlots {
+  constructor(n) {
+    this.n = n;
+    this.uid = new Uint32Array(n);    // ball uid in this slot, 0: free
+    this.w = new Float32Array(n);     // fade, 0..1
+    this.on = new Uint8Array(n);      // its ball is still chosen this frame
+    this.x = new Float32Array(n); this.y = new Float32Array(n);
+    this.kind = new Uint8Array(n); this.r = new Float32Array(n); this.sp = new Float32Array(n);
+    this.cand = new Int32Array(n); this.cd = new Float32Array(n);
+    this.map = new Map();
+  }
+
+  /** Chooses up to `max` balls nearest (cx, cy) inside the box ±hw, ±hh (and below minY) and fades the slots. */
+  update(b, cx, cy, hw, hh, max, minY, dt, fadeIn = 0.12, fadeOut = 0.2) {
+    const n = this.n, uid = this.uid, on = this.on, cand = this.cand, cd = this.cd, map = this.map;
+    max = Math.min(max, n);
+    map.clear();
+    for (let k = 0; k < n; k++) if (uid[k]) map.set(uid[k], k);
+    let m = 0;
+    for (let i = 0; i < b.n && max > 0; i++) {
+      const dx = b.px[i] - cx, dy = b.py[i] - cy;
+      if (dx > hw || dx < -hw || dy > hh || dy < -hh || b.py[i] < minY) continue;
+      let d = dx * dx + dy * dy;
+      const k0 = map.get(b.uid[i]);
+      if (k0 !== undefined && this.w[k0] > 0 && this.on[k0]) d *= 0.6;   // hysteresis: it keeps its light unless another is clearly nearer
+      if (m === max && d >= cd[max - 1]) continue;
+      let k = m < max ? m++ : max - 1;
+      while (k > 0 && cd[k - 1] > d) { cd[k] = cd[k - 1]; cand[k] = cand[k - 1]; k--; }
+      cd[k] = d; cand[k] = i;
+    }
+    on.fill(0);
+    // chosen balls that already have a slot keep it
+    for (let j = 0; j < m; j++) { const k = map.get(b.uid[cand[j]]); if (k !== undefined) { on[k] = 1; cand[j] = -1 - cand[j]; } }
+    // the others take a free slot, or the dimmest one that is fading out
+    for (let j = 0; j < m; j++) {
+      if (cand[j] < 0) { cand[j] = -1 - cand[j]; continue; }
+      let k = -1, lw = 2;
+      for (let s = 0; s < n; s++) if (!on[s] && (uid[s] === 0 ? -1 : this.w[s]) < lw) { lw = uid[s] === 0 ? -1 : this.w[s]; k = s; }
+      if (k < 0) break;
+      uid[k] = b.uid[cand[j]]; this.w[k] = 0; on[k] = 1;
+    }
+    map.clear();
+    for (let j = 0; j < m; j++) map.set(b.uid[cand[j]], cand[j]);
+    for (let k = 0; k < n; k++) {
+      if (!uid[k]) continue;
+      if (on[k]) {
+        const i = map.get(uid[k]);
+        this.x[k] = b.px[i]; this.y[k] = b.py[i]; this.kind[k] = b.kind[i]; this.r[k] = b.r[i];
+        this.sp[k] = Math.hypot(b.vx[i], b.vy[i]);
+        this.w[k] = Math.min(1, this.w[k] + dt / fadeIn);
+      } else {
+        this.w[k] = Math.max(0, this.w[k] - dt / fadeOut);
+        this.sp[k] = 0;
+        if (this.w[k] <= 0) uid[k] = 0;
+      }
+    }
+  }
+}
+
 export class View {
   constructor(canvas, game) {
     this.game = game;
@@ -803,7 +871,7 @@ export class View {
     this.lights = { value: Array.from({ length: 8 }, () => new THREE.Vector4()) };
     this.lightCol = { value: Array.from({ length: 8 }, () => new THREE.Vector3()) };
     this.lightOn = true;
-    this.lightPick = new Int32Array(8); this.lightD = new Float32Array(8);
+    this.rockSlots = new LightSlots(8);
     this.detail = { value: 1 };
     this.style = { value: 1 };     // 1 = cavern pixel art, 0 = classic
 
@@ -1018,9 +1086,15 @@ export class View {
     }
   }
 
-  /** A ring of flashes and chunky sparks in one colour (chests, crystals). */
-  burst(x, y, c, n) {
-    this.spawnFx(this.flashState, x, y, c[0], c[1], c[2], 10, 90, 1.0, 0.45);
+  /** A ring of flashes and chunky sparks in one colour (chests, crystals). With dust = true the bloom is
+   *  a soft, normally blended puff instead of an additive flash (rubble landing, steam), so chains of them
+   *  never blink the screen. Additive blooms are capped at 3 per 1/20 s (one settle tick). */
+  burst(x, y, c, n, dust = false) {
+    const t = this.time.value;
+    if (t - (this.burstT ?? -1) >= 0.05) { this.burstT = t; this.burstN = 0; }
+    if (dust) this.spawnFx(this.dustState, x, y, c[0], c[1], c[2], 8, 34, 0.35, 0.6, 12);
+    else if (this.burstN++ < 3) this.spawnFx(this.flashState, x, y, c[0], c[1], c[2], 10, 90, 1.0, 0.45);
+    else this.spawnFx(this.dustState, x, y, c[0], c[1], c[2], 10, 50, 0.35, 0.5, 8);
     for (let k = 0; k < n; k++) {
       const a = (k / n) * Math.PI * 2, sp = 140 + Math.random() * 220;
       const d = this.dNext; this.dNext = (d + 1) % this.debrisMax;
@@ -1058,6 +1132,28 @@ export class View {
     this.w = w; this.h = h;
     this.renderer.setSize(w, h, false);
     this.clampCamera();
+    // setSize clears the canvas: draw again right away, so a layout change never shows an empty frame
+    if (this.drawn) this.redraw();
+  }
+
+  /** Places the camera (with shake offset sx, sy in field px), snapped to whole device pixels so the
+   *  pixel art does not shimmer as the camera moves. */
+  placeCamera(sx = 0, sy = 0) {
+    const hw = this.w / 2 / this.zoom, hh = this.h / 2 / this.zoom, cam = this.camera;
+    const s = this.zoom * this.renderer.getPixelRatio();
+    cam.left = -hw; cam.right = hw; cam.top = hh; cam.bottom = -hh;
+    const left = Math.round((this.camX + sx - hw) * s) / s, top = Math.round((this.camY - sy - hh) * s) / s;
+    cam.position.set(left + hw, -(top + hh), 5);
+    cam.updateProjectionMatrix();
+    return [hw, hh];
+  }
+
+  /** Draws the current state again without advancing anything (after a resize). */
+  redraw() {
+    this.placeCamera(this.shakeX || 0, this.shakeY || 0);
+    this.setScale(this.zoom);
+    this.renderer.render(this.scene, this.camera);
+    if (this.lens) this.renderLens();
   }
 
   /** Screen position inside the canvas → field coordinates. */
@@ -1115,35 +1211,33 @@ export class View {
     p.t = 0; p.frames = 0;
     p.bad = fps < 42 ? (p.bad || 0) + 1 : 0;
     let next = r;
-    if (p.bad >= 2 && r > this.minRatio) { next = Math.max(this.minRatio, r - 0.25); p.good = 0; p.bad = 0; p.failed = r; }
+    if (p.bad >= 2 && r > this.minRatio) {
+      next = Math.max(this.minRatio, r - 0.25); p.good = 0; p.bad = 0; p.failed = r;
+      // a level that was too slow twice is not tried again this session (retrying it forever made the
+      // picture change resolution every half minute)
+      p.fails = p.fails || {};
+      if ((p.fails[r] = (p.fails[r] || 0) + 1) >= 2) p.cap = Math.min(p.cap || 9, Math.max(this.minRatio, r - 0.25));
+    }
     else if (fps > 57) {
       const need = p.failed && r + 0.25 >= p.failed ? 15 : 4;  // 30 s of smooth frames before trying a level that was too slow
-      if (++p.good >= need && r < this.maxRatio) { next = Math.min(this.maxRatio, r + 0.25); p.good = 0; }
+      const top = Math.min(this.maxRatio, p.cap || 9);
+      if (++p.good >= need && r < top) { next = Math.min(top, r + 0.25); p.good = 0; }
     } else p.good = 0;
     if (next !== r) { this.renderer.setPixelRatio(next); this.renderer.setSize(this.w, this.h, false); }
   }
 
-  /** Chooses the (up to) 8 balls nearest the middle of the screen as lights for the rock shader. */
-  pickLights(b) {
-    const L = this.lights.value, C = this.lightCol.value, pick = this.lightPick, dd = this.lightD;
-    let m = 0;
-    if (this.lightOn) {
-      const hw = this.w / 2 / this.zoom + 60, hh = this.h / 2 / this.zoom + 60, cx = this.camX, cy = this.camY;
-      for (let i = 0; i < b.n; i++) {
-        const dx = b.px[i] - cx, dy = b.py[i] - cy;
-        if (dx > hw || dx < -hw || dy > hh || dy < -hh || b.py[i] < 200) continue;
-        const d = dx * dx + dy * dy;
-        const mx = this.lightMax || 8;
-        if (m === mx && d >= dd[mx - 1]) continue;
-        let k = m < mx ? m++ : mx - 1;
-        while (k > 0 && dd[k - 1] > d) { dd[k] = dd[k - 1]; pick[k] = pick[k - 1]; k--; }
-        dd[k] = d; pick[k] = i;
-      }
-    }
+  /** Chooses the (up to) 8 balls nearest the middle of the screen as lights for the rock shader.
+   *  Lights fade in and out (see LightSlots) and rise smoothly below the surface. */
+  pickLights(b, dt) {
+    const L = this.lights.value, C = this.lightCol.value, S = this.rockSlots;
+    const pad = 96;   // more than a light's radius: a ball just off screen still lights the edge
+    S.update(b, this.camX, this.camY, this.w / 2 / this.zoom + pad, this.h / 2 / this.zoom + pad,
+      this.lightOn ? (this.lightMax || 8) : 0, 150, dt);
     for (let k = 0; k < 8; k++) {
-      if (k >= m) { L[k].w = 0; continue; }
-      const i = pick[k], kind = b.kind[i], y = b.py[i], deep = Math.min(1, y / 3000);
-      L[k].set(b.px[i], y, kind === 1 ? 80 : 64, (0.35 + 0.9 * deep) * (kind === 0 ? 1 : 1.3));
+      const y = S.y[k], f = S.uid[k] ? S.w[k] * smooth(150, 260, y) : 0;
+      if (f <= 0) { L[k].w = 0; continue; }
+      const kind = S.kind[k], deep = Math.min(1, y / 3000);
+      L[k].set(S.x[k], y, kind === 1 ? 80 : 64, (0.35 + 0.9 * deep) * (kind === 0 ? 1 : 1.3) * f);
       const c = LIGHT_COL[kind] || LIGHT_COL[0];
       C[k].set(c[0], c[1], c[2]);
     }
@@ -1228,7 +1322,7 @@ export class View {
       ba[o] = b.px[i]; ba[o + 1] = -b.py[i]; ba[o + 2] = b.r[i]; ba[o + 3] = b.kind[i] + Math.min(0.99, Math.max(0, b.py[i] / H));
       va[i * 2] = b.vx[i]; va[i * 2 + 1] = b.vy[i];
     }
-    this.pickLights(b);
+    this.pickLights(b, dt);
     let n = b.n;
     const extra = (x, y, r, kind, ph, vx = 0, vy = 0) => {
       if (n >= this.ballAttr.count) return;
@@ -1372,20 +1466,24 @@ export class View {
     this.debris.geometry.attributes.position.needsUpdate = true;
     this.debris.geometry.attributes.color.needsUpdate = true;
 
-    // camera
-    const hw = this.w / 2 / this.zoom, hh = this.h / 2 / this.zoom;
+    // camera: shake follows smooth noise (a fresh random offset every frame only made the pixel art buzz)
     let sx = 0, sy = 0;
     if (!this.shakeOn) this.shake = 0;
-    if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt * 3); sx = (Math.random() - 0.5) * this.shake * 8; sy = (Math.random() - 0.5) * this.shake * 8; }
+    if (this.shake > 0) {
+      this.shake = Math.max(0, this.shake - dt * 3);
+      const t = this.time.value * 14, a = this.shake * 4.5;
+      sx = a * (0.6 * Math.sin(t) + 0.4 * Math.sin(t * 2.31 + 1.7));
+      sy = a * (0.6 * Math.sin(t * 1.13 + 4.2) + 0.4 * Math.sin(t * 2.67 + 0.4));
+    }
+    this.shakeX = sx; this.shakeY = sy;
+    const [hw, hh] = this.placeCamera(sx, sy);
     const cam = this.camera;
-    cam.left = -hw; cam.right = hw; cam.top = hh; cam.bottom = -hh;
-    cam.position.set(this.camX + sx, -this.camY + sy, 5);
-    cam.updateProjectionMatrix();
     this.backLights(dt, hw, hh);
     this.back.update(this.time.value, this.camX, this.camY, this.zoom);
     this.setScale(this.zoom);
     this.renderer.render(this.scene, cam);
     if (this.lens) this.renderLens();
+    this.drawn = true;
   }
 
   /** A shockwave through the cave backdrop (explosions, chests, crystals). */
@@ -1395,24 +1493,32 @@ export class View {
     p.push({ x, y, r, t: 0 });
   }
 
-  /** Feeds the backdrop the lights it reacts to: balls on screen, laser hits and the pointer. */
+  /** Feeds the backdrop the lights it reacts to: balls on screen, laser hits and the pointer.
+   *  Balls nearest the middle of the screen get the lights, which fade in and out; a ball only makes
+   *  ripples while it moves, so a heap of resting balls does not paint sweeping bands. */
   backLights(dt, hw, hh) {
-    const L = this.back.lights, P = this.back.pulses, b = this.game.balls;
-    L.fill(0); P.fill(0);
+    const L = this.back.lights, R = this.back.lightRip, P = this.back.pulses, b = this.game.balls;
+    L.fill(0); P.fill(0); R.fill(0);
     let n = 0;
-    const put = (x, y, r, s) => { const o = n++ * 4; L[o] = x; L[o + 1] = y; L[o + 2] = r; L[o + 3] = s; };
+    const put = (x, y, r, s, rip = 1) => { R[n] = rip; const o = n++ * 4; L[o] = x; L[o + 1] = y; L[o + 2] = r; L[o + 3] = s; };
     const x0 = this.camX - hw - 80, x1 = this.camX + hw + 80, y0 = this.camY - hh - 80, y1 = this.camY + hh + 80;
-    for (const l of this.game.lasers) if (n < NL - 1) put((l.x + l.w / 2) * 16, l.hy[0] || 0, 60, 1.3);
-    for (let i = 0; i < b.n && n < NL - 1; i++) {
-      const x = b.px[i], y = b.py[i];
-      if (x < x0 || x > x1 || y < y0 || y > y1) continue;
-      const k = b.kind[i];
-      put(x, y, k === 1 ? 34 : k === 2 ? 30 : 24 + b.r[i] * 2, k === 1 ? 0.9 + 0.3 * Math.sin(this.time.value * 18) : 0.75);
+    for (const l of this.game.lasers) if (n < 3) put((l.x + l.w / 2) * 16, l.hy[0] || 0, 60, 1.3);
+    const seen = this.game.field.seen, other = [];
+    for (const r of this.game.bots) if (r.x > x0 && r.x < x1 && r.y > y0 && r.y < y1) other.push(r.x, r.y, 36, 0.7, 0.5);
+    for (const c of this.game.critters) if (c.kind && seen[Math.min(BH - 1, Math.max(0, (c.y / BLOCK) | 0)) * BW + Math.min(BW - 1, Math.max(0, (c.x / BLOCK) | 0))] && c.x > x0 && c.x < x1 && c.y > y0 && c.y < y1) other.push(c.x, c.y, 50, 0.9, 0.3);
+    // balls get what is left after lasers, robots, critters and the pointer (at least 12 lights)
+    const S = this.backSlots || (this.backSlots = new LightSlots(NL - 1));
+    const room = Math.max(12, NL - 1 - n - other.length / 5);
+    S.update(b, this.camX, this.camY, hw + 80, hh + 80, room, -1e9, dt, 0.15, 0.2);
+    const calm = this.style.value > 0.5, t = this.time.value;
+    for (let k = 0; k < S.n && n < NL - 1; k++) {
+      if (!S.uid[k] || S.w[k] <= 0) continue;
+      const kind = S.kind[k], w = S.w[k];
+      const pulse = kind === 1 ? (calm ? 0.95 + 0.08 * Math.sin(t * 6) : 0.9 + 0.3 * Math.sin(t * 18)) : 0.75;
+      put(S.x[k], S.y[k], kind === 1 ? 34 : kind === 2 ? 30 : 24 + S.r[k] * 2, pulse * w, smooth(20, 120, S.sp[k]));
     }
-    for (const r of this.game.bots) if (n < NL - 1 && r.x > x0 && r.x < x1 && r.y > y0 && r.y < y1) put(r.x, r.y, 36, 0.7);
-    const seen = this.game.field.seen;
-    for (const c of this.game.critters) if (c.kind && seen[Math.min(BH - 1, Math.max(0, (c.y / BLOCK) | 0)) * BW + Math.min(BW - 1, Math.max(0, (c.x / BLOCK) | 0))] && n < NL - 1 && c.x > x0 && c.x < x1 && c.y > y0 && c.y < y1) put(c.x, c.y, 50, 0.9);
-    if (this.pointer) put(this.pointer[0], this.pointer[1], 70, 0.4);  // a soft lantern where you point
+    for (let i = 0; i < other.length && n < NL - 1; i += 5) put(other[i], other[i + 1], other[i + 2], other[i + 3], other[i + 4]);
+    if (this.pointer) put(this.pointer[0], this.pointer[1], 70, 0.4, 0.6);  // a soft lantern where you point
     const ps = this.pulses || [];
     for (let i = ps.length - 1; i >= 0; i--) { ps[i].t += dt; if (ps[i].t > 1.1) ps.splice(i, 1); }
     ps.forEach((p, i) => { P[i * 4] = p.x; P[i * 4 + 1] = p.y; P[i * 4 + 2] = p.t; P[i * 4 + 3] = p.r; });

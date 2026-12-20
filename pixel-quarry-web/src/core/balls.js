@@ -20,6 +20,7 @@ export class Balls {
     this.dmg = new Float32Array(n); this.age = new Float32Array(n);
     this.rest = new Float32Array(n);
     this.kind = new Uint8Array(n);
+    this.uid = new Uint32Array(n); this.nextUid = 1; // stable id per ball (slots move on kill): the renderer keeps its lights on it
     this.cool = new Float32Array(n);  // drills: time until the next turn of the bit; magnets: next ore scan; splitters: generation
     this.tx = new Float32Array(n); this.ty = new Float32Array(n); // magnets: the ore they pull toward (tx < 0: none)
     this.wet = new Uint8Array(n);     // liquid the ball is in (0, WATER or LAVA)
@@ -37,7 +38,7 @@ export class Balls {
     if (this.n >= MAX_BALLS) return false;
     const i = this.n++;
     this.px[i] = x; this.py[i] = y; this.vx[i] = vx; this.vy[i] = vy;
-    this.kind[i] = kind; this.age[i] = 0; this.cool[i] = 0; this.tx[i] = -1; this.wet[i] = 0;
+    this.kind[i] = kind; this.uid[i] = this.nextUid++; this.age[i] = 0; this.cool[i] = 0; this.tx[i] = -1; this.wet[i] = 0;
     this.rest[i] = eco.restitution;
     if (kind === BALL) { this.r[i] = eco.radius; this.energy[i] = eco.energy; this.dmg[i] = eco.damage * eco.ballDmgMul; }
     else if (kind === MAGNET) { this.r[i] = 5; this.energy[i] = eco.energy * 1.5; this.dmg[i] = eco.damage * 1.5; }
@@ -52,7 +53,7 @@ export class Balls {
     const j = --this.n; // swap the last ball into this slot
     this.px[i] = this.px[j]; this.py[i] = this.py[j]; this.vx[i] = this.vx[j]; this.vy[i] = this.vy[j];
     this.r[i] = this.r[j]; this.energy[i] = this.energy[j]; this.dmg[i] = this.dmg[j];
-    this.age[i] = this.age[j]; this.rest[i] = this.rest[j]; this.kind[i] = this.kind[j]; this.cool[i] = this.cool[j];
+    this.age[i] = this.age[j]; this.rest[i] = this.rest[j]; this.kind[i] = this.kind[j]; this.cool[i] = this.cool[j]; this.uid[i] = this.uid[j];
     this.tx[i] = this.tx[j]; this.ty[i] = this.ty[j]; this.wet[i] = this.wet[j];
   }
 

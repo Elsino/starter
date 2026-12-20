@@ -166,6 +166,7 @@ export class Hud {
   /** A health bar for an open boss gate on screen, or the progress of the sealed floor being dug. */
   drawGate() {
     const v = this.view, g = this.game, hh = v.h / 2 / v.zoom, f = g.field;
+    const bumps = f.sealBumps; f.sealBumps = 0;   // always consumed, so old hits never bump the bar later
     let gi = -1;
     GATES.forEach((x, i) => { const y = x.row * 16; if (f.gateOpen[i] && g.gates[i].hp > 0 && y > v.camY - hh - 40 && y < v.camY + hh + 40) gi = i; });
     let key, name, width, txt, cls = '';
@@ -187,16 +188,21 @@ export class Hud {
       txt = `${dug} · ${nodes} to ${fl.gate >= 0 ? 'unlock the gate' : 'break the seal'}`;
     } else { show(this.gateEl, false); return; }
     show(this.gateEl, true);
-    if (f.sealBumps && !this.sealTip) { // the first time a seal is hit, say what it needs
+    if (bumps && !this.sealTip) { // the first time a seal is hit, say what it needs
       this.sealTip = true;
       let seen = false;
       try { seen = localStorage.getItem('pq-tip-seal') === '1'; localStorage.setItem('pq-tip-seal', '1'); } catch { /* private mode */ }
       if (!seen) this.toast('A sealed floor', 'It cannot be broken. Dig out part of the floor above and smash 2 of its 3 glowing stability nodes to open it', 7);
     }
-    if (f.sealBumps) { f.sealBumps = 0; this.gateEl.classList.remove('bump'); void this.gateEl.offsetWidth; this.gateEl.classList.add('bump'); }
+    // a ball rattling on the seal rings the bar at most every 0.6 s (restarting it every frame made it stutter)
+    const now = performance.now();
+    if (bumps && now - (this.bumpT || 0) > 600) {
+      this.bumpT = now; this.bumpOn = true;
+      this.gateEl.classList.remove('bump'); void this.gateEl.offsetWidth; this.gateEl.classList.add('bump');
+    } else if (this.bumpOn && now - this.bumpT > 400) { this.bumpOn = false; this.gateEl.classList.remove('bump'); }
     if (key === this.gateKey) return;
     this.gateKey = key;
-    this.gateEl.className = cls;
+    this.gateEl.classList.toggle('floor', cls === 'floor');
     this.gateName.textContent = name;
     this.gateHp.style.width = width.toFixed(2) + '%';
     this.gateTxt.textContent = txt;
