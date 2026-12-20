@@ -300,3 +300,19 @@ test('the tremor clock is saved; an older save without it starts over', () => {
   assert.deepEqual(o.tremor, { band: -1, t: -1, warn: 0 });
   assert.ok(floorQuota(0) > 0);
 });
+
+test('a tremor never finishes glowing rock that is still in the fog', () => {
+  const g = newGame(5), f = g.field, R = 160;
+  arena(f, R - 3);
+  dig(f, [50, 51], R + 1);
+  dig(f, [70, 71], R + 1);
+  for (const x of [50, 51, 70, 71]) { f.strain[R * BW + x] = 230; f.creakAt[R * BW + x] = 1; f.seen[R * BW + x] = 1; }
+  f.seen[R * BW + 70] = 0; f.seen[R * BW + 71] = 0;   // never seen: the player could not see it glow
+  f.tick = 1000;
+  f.shockRows(R - 3, R + 2, 35, STRAIN.FAIL);
+  assert.equal(f.strain[R * BW + 50], STRAIN.FAIL);
+  assert.equal(f.strain[R * BW + 70], STRAIN.SHOCK_CAP);
+  f.strainStep(null, () => 1);
+  assert.ok(f.drops.some((x) => x.x < 60 * BLOCK), 'the seen run gave way');
+  assert.ok(!f.drops.some((x) => x.x > 65 * BLOCK), 'the one in the fog holds');
+});

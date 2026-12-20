@@ -623,6 +623,7 @@ async function start(hotData = {}) {
         if (slow.t > 2.6) { showWin(); coreFlash.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 900, fill: 'forwards' }); }
       }
       if (dropping) {
+        if (!dropping.latch) game.activeT = ACTIVE_SECS; // a finger held on the drop button is input too
         if (dropping.latch || performance.now() - (dropping.t || 0) > 220) dropAcc += frame * settings.holdRate;
         while (dropAcc >= 1) { dropAcc--; useWeapon(dropping.x); }
       }

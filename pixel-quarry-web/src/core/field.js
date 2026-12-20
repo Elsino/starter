@@ -293,7 +293,7 @@ export class Field {
   /** Shocks the rock in block rows by0..by1, columns bx0..bx1 (and where `inside(bx, by)` says so): every rock
    *  block that could hang (open under it, or open beside it) gets `amt` more strain, at most `cap`, and is watched.
    *  strainStep drops it again if it is not part of a structure. Weapons stop at SHOCK_CAP (254), so they ripen rock
-   *  but never bring it down; a tremor (cap FAIL) can, but only rock that was already glowing (GROAN - 35 or more). */
+   *  but never bring it down; a tremor (cap FAIL) can, but only seen rock that was already glowing (GROAN - 35 or more). */
   shockRect(bx0, by0, bx1, by1, amt, cap = STRAIN.SHOCK_CAP, inside = null) {
     if (!(amt > 0)) return 0;
     bx0 = Math.max(1, bx0); bx1 = Math.min(BW - 2, bx1); by0 = Math.max(0, by0); by1 = Math.min(BH - 1, by1);
@@ -305,7 +305,8 @@ export class Field {
       // only rock that can hang: a ceiling (nothing under it) or a fin (open beside it). Rock open only above is
       // a floor, which strainStep would reset at once anyway
       if (!(by + 1 < BH && this.weak(bx, by + 1)) && !this.openAt(bx - 1, by) && !this.openAt(bx + 1, by)) continue;
-      const k = by * BW + bx, c = last && st[k] < S.GROAN - 35 ? S.SHOCK_CAP : cap;
+      // a tremor finishes only rock the player saw glowing red: not faint rock, and nothing still in the fog
+      const k = by * BW + bx, c = last && (st[k] < S.GROAN - 35 || !this.seen[k]) ? S.SHOCK_CAP : cap;
       const v = Math.min(c, st[k] + amt);
       if (v > st[k]) st[k] = v;
       if (last && v >= S.FAIL) this.tremorHit.add(k);
