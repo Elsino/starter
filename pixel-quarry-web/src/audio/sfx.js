@@ -272,6 +272,24 @@ export function quakeSound(power = 1) {
   tidy(src, f, g);
   blip('boom', 48, 1.6, 'sine', 0.5 * power, 0.6);
 }
+/** A cave-in: rock grinding loose, then a low rumble. */
+export function caveInSound(size = 1) {
+  if (!bus) return;
+  const t = ctx.currentTime, len = 0.9;
+  const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * len), ctx.sampleRate), d = buf.getChannelData(0);
+  let lp = 0;
+  for (let i = 0; i < d.length; i++) {
+    const k = i / d.length, env = Math.min(1, k * 20) * (1 - k) ** 2 * (0.6 + 0.4 * Math.sin(k * 90 + Math.sin(k * 13) * 4));
+    lp += ((Math.random() * 2 - 1) - lp) * 0.14; d[i] = lp * env * 3;
+  }
+  const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  src.buffer = buf; f.type = 'lowpass'; f.frequency.value = 420;
+  src.playbackRate.value = 0.92 + Math.random() * 0.16;
+  g.gain.value = Math.min(1.1, 0.35 + 0.07 * size);
+  src.connect(f).connect(g).connect(bus.boom); src.start(t);
+  tidy(src, f, g);
+  blip('boom', 62, 0.7, 'sine', 0.25 + 0.03 * Math.min(size, 10), 0.35);
+}
 /** Armour giving way: a deep boom and ringing metal. Always plays, outside every limit. */
 export function gateSound() {
   if (!bus) return;

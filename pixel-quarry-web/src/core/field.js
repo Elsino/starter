@@ -2,7 +2,7 @@
 // Every pixel of a block holds the same material; health and cracks are kept per block,
 // so a block cracks bit by bit and then breaks out whole.
 import { W, H, CS, SHIFT, MASK, CX, CY, BLOCK, BSHIFT, BPC, BW, BH } from '../config.js';
-import { AIR, BEDROCK, TNT, CORE, GATE, SEAL, FALLS, SAND, blockHp, isFluid, gateAtRow, FINDS } from './materials.js';
+import { AIR, BEDROCK, TNT, CORE, GATE, SEAL, FALLS, SAND, RUBBLE, SPAN, blockHp, isFluid, gateAtRow, FINDS } from './materials.js';
 import { SPREAD } from './generator.js';
 
 const MAX_EVENTS = 6000;
@@ -41,6 +41,65 @@ export class Field {
     this.sight = 2;            // blocks you see around anything you dig out
     this.seenWait = [];        // open blocks found in chunks not generated yet: their caves open up later
     this.seenCount = 0;
+    // cave-ins: rock is rigid, but a ceiling hanging over a gap wider than its rock can span (or held up by a
+    // badly cracked block) breaks loose, falls as a slab and lands as rubble
+    this.stress = new Set();   // blocks whose ceiling needs a look (block index), from breaks and bad cracks
+    this.loose = new Set();    // slab blocks falling right now (block index)
+    this.caveIns = [];         // this step: x, y, blocks
+    this.landed = [];          // slabs that hit the ground this step: x, y
+    this.noStress = false;
+  }
+
+  /** Rock that can hang as a ceiling (and fall in). */
+  spanOf(bx, by) { return this.loose.has(by * BW + bx) ? 0 : SPAN[this.block(bx, by)]; }
+
+  /** Nothing under (bx, by) holds weight: open, falling, or cracked past 60%. */
+  weak(bx, by) {
+    if (by >= BH) return false;
+    const id = this.block(bx, by);
+    if (id === AIR || isFluid(id) || this.loose.has(by * BW + bx)) return true;
+    if (!SPAN[id]) return false;
+    const c = this.chunkOf(bx, by);
+    return this.wear[c.ci][c.bi] >= 155;
+  }
+
+  /** Looks at the ceilings that lost support this step and lets the ones that are too wide fall in. */
+  collapse(rand, budget = 40) {
+    if (!this.stress.size) return;
+    const list = [...this.stress]; this.stress.clear();
+    let n = 0;
+    for (const k of list) {
+      if (n++ >= budget) { this.stress.add(k); continue; }
+      const bx = k % BW, r = ((k / BW) | 0) - 1;  // the row above the block that broke or cracked
+      if (r < 1 || !this.spanOf(bx, r) || !this.weak(bx, r + 1)) continue;
+      let a = bx, b = bx;
+      while (a > 1 && bx - a < 24 && this.spanOf(a - 1, r) && this.weak(a - 1, r + 1)) a--;
+      while (b < BW - 2 && b - bx < 24 && this.spanOf(b + 1, r) && this.weak(b + 1, r + 1)) b++;
+      const width = b - a + 1, span = this.spanOf(bx, r);
+      if (width <= span) continue;
+      // the middle of the span gives way (all of it if it is far too wide), at most 12 blocks at a time
+      const fall = Math.min(12, width >= span * 2 ? width : width - span + 2);
+      const c0 = Math.max(a, Math.min(b - fall + 1, Math.round((a + b) / 2 - fall / 2)));
+      for (let x = c0; x < c0 + fall; x++) {
+        this.loose.add(r * BW + x); this.active.add(r * BW + x);
+        // a cracked block that was holding it up crumbles with it
+        if (r + 1 < BH && SPAN[this.block(x, r + 1)] && this.weak(x, r + 1)) { this.loose.add((r + 1) * BW + x); this.active.add((r + 1) * BW + x); }
+      }
+      this.caveIns.push((c0 + fall / 2) * BLOCK, r * BLOCK + BLOCK / 2, fall);
+      // now and then the rock above lets go too: small chains, never the whole ceiling
+      if (rand() < 0.3) this.stress.add(r * BW + Math.round(c0 + fall / 2));
+    }
+  }
+
+  /** A falling slab lands: it shatters into rubble. */
+  land(bx, by) {
+    const c = this.chunkOf(bx, by), m = this.mat[c.ci];
+    const rows = Math.min(BLOCK, H - c.y0);
+    for (let y = 0; y < rows; y++) m.fill(RUBBLE, c.p + (y << SHIFT), c.p + (y << SHIFT) + BLOCK);
+    this.hp[c.ci][c.bi] = blockHp(RUBBLE, by * BLOCK + BLOCK / 2);
+    this.wear[c.ci][c.bi] = 0;
+    this.touched[c.ci] = 1; this.markDirty(c.ci); this.markWear(c.ci);
+    this.landed.push(bx * BLOCK + BLOCK / 2, by * BLOCK + BLOCK / 2);
   }
 
   /** Lifts the fog around block (bx, by). An open block it uncovers (a cave, a pocket of water) lifts the fog
@@ -138,6 +197,18 @@ export class Field {
     for (const k of list) {
       if (n++ > budget) { this.active.add(k); continue; }
       const bx = k % BW, by = (k / BW) | 0, id = this.block(bx, by);
+      const slab = this.loose.has(k);
+      if (slab) {
+        const below = by + 1 < BH ? this.block(bx, by + 1) : BEDROCK;
+        if (below === AIR || isFluid(below)) {
+          this.swap(bx, by, bx, by + 1);
+          this.loose.delete(k); this.loose.add(k + BW); this.active.add(k + BW);
+          this.moved++; this.wake(bx, by);
+          this.stress.add(k); // what was resting on it may hang now
+        } else if (this.loose.has(k + BW)) this.active.add(k); // the slab under it is still falling: wait for it
+        else { this.loose.delete(k); this.land(bx, by); this.wake(bx, by); }
+        continue;
+      }
       if (!FALLS[id] && !isFluid(id)) continue;
       const below = by + 1 < BH ? this.block(bx, by + 1) : BEDROCK;
       let tx = -1, ty = by;
@@ -225,6 +296,7 @@ export class Field {
     if (left > 0) {
       h[bi] = left;
       const w = 255 - Math.floor((255 * left) / blockHp(id, y0 + BLOCK / 2));
+      if (w >= 155 && wr[bi] < 155 && SPAN[id]) this.stress.add(by * BW + bx); // badly cracked: can it still hold up the rock above?
       if (w > wr[bi]) wr[bi] = w;
       const fl = this.flash[ci];
       if (fl[bi] === 0) this.flashList.push(ci * 256 + bi);
@@ -256,13 +328,16 @@ export class Field {
     if (id === CORE && y0 + BLOCK >= H && !this.coreReached) this.coreReached = { x: cx, y: cy }; // the center of the Earth
     this.wake(bx, by);
     this.reveal(bx, by);
+    if (!this.noStress) this.stress.add(by * BW + bx);
     return id;
   }
 
   /** Opens a sealed floor: every SEAL block of block row `row` breaks. */
   openSeal(row, quiet = false) {
     const mined = this.mined, ev = this.eventCount;
+    this.noStress = true; // a seal opening is not a cave-in
     for (let bx = 0; bx < BW; bx++) if (this.block(bx, row) === SEAL) this.breakBlock(bx, row, SEAL);
+    this.noStress = false;
     if (quiet) { this.mined = mined; this.eventCount = ev; } // restoring a save: no rocks counted, no effects
   }
 
@@ -300,7 +375,7 @@ export class Field {
     }
   }
 
-  clearEvents() { this.eventCount = 0; this.blastLog.length = 0; }
+  clearEvents() { this.eventCount = 0; this.blastLog.length = 0; this.caveIns.length = 0; this.landed.length = 0; }
 }
 
 export { CS };

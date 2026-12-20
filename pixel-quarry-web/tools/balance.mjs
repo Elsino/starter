@@ -122,5 +122,5 @@ let worst = 0;
 for (let i = 1; i < times.length; i++) worst = Math.max(worst, times[i] - times[i - 1]);
 console.log(JSON.stringify({
   profile, seed, won: g.wonAt ? +(g.wonAt / 60).toFixed(1) : null, floors, gates, worstGap: +worst.toFixed(1),
-  mined: g.field.mined, upgrades: buys, spent: Math.round(g.eco.spent), uses: weaponUse,
+  mined: g.field.mined, upgrades: buys, spent: Math.round(g.eco.spent), uses: weaponUse, caveIns: g.stats.caveIns || 0,
 }));

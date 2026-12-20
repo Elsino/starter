@@ -39,6 +39,12 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
 - **Speed counts**: hits do more damage the faster a ball moves (about ×1 at 300 px/s, up to ×2.5 near top
   speed), so a ball that falls a long way hits much harder; bombs blast harder the faster they land, and a
   falling drill slams its first strike in
+- **Fog of war**: rock you haven't dug near is dark, and the ore, chests, crystals, fossils, TNT, caves and
+  pockets inside it look like plain rock until you dig within two blocks. Breaking into a cave shows all of it.
+  Magnets sense hidden finds around them. Every new game is a new random world (`?seed=123` picks one)
+- **Cave-ins**: rock is rigid, but a ceiling that hangs over a gap wider than its rock can span (soil 3 blocks,
+  clay 4, mantle 5 to 6) or rests on a badly cracked block breaks loose, falls as a slab and lands as rubble
+  that you dig out again (quick to break, pays little). Chains are small and rare
 - Wavy layers, harder pockets, caves, copper/silver/gold/diamond ore, TNT blocks
 - **Treasure chests** (coins) and **power crystals** (a frenzy of double damage); **combos** for
   breaking many blocks quickly, with a bonus at each milestone

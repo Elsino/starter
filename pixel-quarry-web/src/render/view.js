@@ -94,6 +94,7 @@ const FRAG = /* glsl */`
     if (id < 6.5) return int(id) - 1;              // grass, soil, clay, upper mantle, lower mantle, molten iron
     if (id < 7.5) return 10;                       // sand
     if (id < 8.5) return 11;                       // gravel
+    if (id < 9.5) return 11;                       // rubble from a cave-in (gravel grains, darker)
     if (id < 13.5) return 6;                       // ore and diamond
     if (id < 22.5) return 7;                       // TNT and treasure chests (wood)
     if (id < 23.5) return 6;                       // power crystal (facets)
@@ -120,6 +121,7 @@ const FRAG = /* glsl */`
     else if (t == 6) { a = vec3(0.19, 0.18, 0.19); b = vec3(0.43, 0.42, 0.43); k = min(vec3(1.0), pal(id) * 1.2); }
     else if (t == 9) { a = vec3(0.035, 0.03, 0.045); b = vec3(0.16, 0.15, 0.18); k = vec3(0.36, 0.34, 0.42); }
     else if (t == 10) { a = vec3(0.60, 0.47, 0.29); b = vec3(0.84, 0.71, 0.47); k = vec3(0.96, 0.88, 0.68); }
+    else if (t == 11 && id > 8.5) { a = vec3(0.10, 0.09, 0.085); b = vec3(0.30, 0.27, 0.24); k = vec3(0.46, 0.41, 0.36); } // rubble
     else if (t == 11) { a = vec3(0.22, 0.20, 0.19); b = vec3(0.48, 0.45, 0.41); k = vec3(0.68, 0.62, 0.54); }
     else             { a = pal(id) * 0.6; b = pal(id); k = pal(id) * 1.2; }
     return mix(mix(a, b, 0.18 + 0.82 * d.b), k, d.a);

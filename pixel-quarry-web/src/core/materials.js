@@ -1,6 +1,7 @@
 // Material table. One byte per pixel stores the id; 0 is air. Every pixel of a block has the same id.
 export const AIR = 0, GRASS = 1, TOPSOIL = 2, CLAY = 3, STONE = 4, DEEP = 5, MAGMA = 6;
 export const SAND = 7, GRAVEL = 8;            // fall when nothing holds them up
+export const RUBBLE = 9;                      // what a cave-in leaves: loose broken rock, quick to dig out again
 export const COPPER = 10, SILVER = 11, GOLD = 12, DIAMOND = 13;
 export const WATER = 15, LAVA = 16;           // liquids: they flow, balls pass through them
 export const TNT = 21, CHEST = 22, CRYSTAL = 23;
@@ -24,6 +25,7 @@ const defs = [
   [MAGMA,   'Molten iron',        50,  15,   4,  0x8c3a1c],
   [SAND,    'Sand',               1,   0.3,  1,  0xd8b878],
   [GRAVEL,  'Gravel',             2,   0.6,  1,  0x8a8378],
+  [RUBBLE,  'Rubble',             1,   0.1,  1,  0x5e544b],
   [WATER,   'Water',              1,   0,    0,  0x2f7fd0],
   [LAVA,    'Lava',               1,   0,    0,  0xff5a10],
   [FOSSIL,  'Fossil',             8,   3,    1,  0xd8cfb8],
@@ -51,7 +53,10 @@ for (const [id, name, hp, value, hard, color] of defs) {
 }
 export const isOre = (id) => id >= COPPER && id <= DIAMOND;
 export const isFluid = (id) => id === WATER || id === LAVA;
-export const FALLS = new Uint8Array(256); FALLS[SAND] = 1; FALLS[GRAVEL] = 1;
+export const FALLS = new Uint8Array(256); FALLS[SAND] = 1; FALLS[GRAVEL] = 1; FALLS[RUBBLE] = 1;
+/** Cave-ins: the widest gap (in blocks) a ceiling of this rock spans before it falls in. 0 = never falls. */
+export const SPAN = new Uint8Array(256);
+SPAN[GRASS] = 3; SPAN[TOPSOIL] = 3; SPAN[CLAY] = 4; SPAN[STONE] = 5; SPAN[DEEP] = 6; SPAN[MAGMA] = 5;
 /** 1 for anything a ball bounces off or a block can rest on. */
 export const SOLID = new Uint8Array(256).fill(1); SOLID[AIR] = 0; SOLID[WATER] = 0; SOLID[LAVA] = 0;
 

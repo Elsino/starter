@@ -564,7 +564,14 @@ export class Game {
     if (this.settleAcc >= 0.05) {
       this.settleAcc = 0;
       const m0 = f.moved;
+      f.collapse(this.rand);
+      for (let i = 0; i < f.caveIns.length; i += 3) {
+        this.notices.push({ type: 'cavein', x: f.caveIns[i], y: f.caveIns[i + 1], n: f.caveIns[i + 2] });
+        this.stats.caveIns = (this.stats.caveIns || 0) + 1;
+      }
+      f.caveIns.length = 0;
       f.settle();
+      if (f.landed.length) { this.notices.push({ type: 'rubble', pts: f.landed.slice(0, 24) }); f.landed.length = 0; }
       this.stats.flowed += f.moved - m0;
     }
     if (f.coreReached && !this.wonAt) this.wonAt = this.time;

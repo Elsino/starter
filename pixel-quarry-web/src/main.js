@@ -3,7 +3,7 @@ import { DT, W, H } from './config.js';
 import { Game, CANNON_WEAPONS } from './core/game.js';
 import { View } from './render/view.js';
 import { Hud } from './ui/hud.js';
-import { startAudio, frameSounds, buySound, boomSound, clickSound, setMuted, isMuted, suspendAudio, setMusicDepth, setMusicLayer, outputLevel,
+import { startAudio, frameSounds, buySound, boomSound, caveInSound, clickSound, setMuted, isMuted, suspendAudio, setMusicDepth, setMusicLayer, outputLevel,
   critSound, drillSound, bombDropSound, chestSound, crystalSound, comboSound, setLaserHum, laserWobble,
   splitSound, splashSound, slideSound, critterSound, relicSound, goalSound, achievementSound, quakeSound, gateSound } from './audio/sfx.js';
 import { loadSettings, saveSettings, applyAudio, SettingsUI } from './ui/settings.js';
@@ -487,7 +487,7 @@ async function start(hotData = {}) {
   let running = false, acc = 0, last = performance.now();
   const popups = new Popups(document.getElementById('stage'));
   const coinChip = document.getElementById('coinChip'), digHint = document.getElementById('digHint');
-  let popWait = 0, drillWait = 0, splitWait = 0, splashWait = 0, slideWait = 0, buzzWait = 0, lastMoved = 0;
+  let popWait = 0, drillWait = 0, splitWait = 0, splashWait = 0, slideWait = 0, buzzWait = 0, caveWait = 0, lastMoved = 0;
   const onScreen = (x, y) => {
     const sx = (x - view.camX) * view.zoom + view.w / 2, sy = (y - view.camY) * view.zoom + view.h / 2;
     return sx > 80 && sx < view.w - 10 && sy > 90 && sy < view.h - 10 ? [sx, sy] : null;
@@ -638,7 +638,7 @@ async function start(hotData = {}) {
       if (f.moved > lastMoved && (slideWait -= frame) <= 0) { slideSound(); slideWait = 0.25; }
       lastMoved = f.moved;
     } else setLaserHum(false);
-    splitWait -= frame; splashWait -= frame; buzzWait -= frame;
+    splitWait -= frame; splashWait -= frame; buzzWait -= frame; caveWait -= frame;
     if ((ore === GOLD || ore === DIAMOND) && view.shakeOn) view.shake = Math.max(view.shake, 0.4);
     if (running && ore >= GOLD && buzzWait <= 0) { buzz(15); buzzWait = 0.3; }
     // chests, crystals, combos and everything new
@@ -696,6 +696,15 @@ async function start(hotData = {}) {
         if (view.particles) view.burst(n.x, n.y, [0.3, 1.0, 0.85], 30);
         view.pulse(n.x, n.y, 60);
         if (view.shakeOn) view.shake = Math.max(view.shake, 0.5);
+      } else if (n.type === 'cavein') {
+        if (caveWait <= 0) {
+          caveInSound(n.n); caveWait = 0.3; buzz([20, 20, 40]);
+          if (p && settings.popups) popups.spawn(p[0], p[1], 'Cave-in!', 'cavein');
+        }
+        if (view.shakeOn) view.shake = Math.max(view.shake, 0.25 + 0.06 * n.n);
+        if (view.particles) view.burst(n.x, n.y, [0.55, 0.5, 0.45], Math.min(30, 6 + 3 * n.n));
+      } else if (n.type === 'rubble') {
+        if (view.particles) for (let k = 0; k < n.pts.length; k += 6) view.burst(n.pts[k], n.pts[k + 1] + 6, [0.5, 0.46, 0.42], 5);
       } else if (n.type === 'cleared') {
         goalSound();
         hud.toast(`Floor ${n.floor}: ${n.pct}% cleared`, `Clean-up bonus +${fmt(n.amount)} coins`, 3);
