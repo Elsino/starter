@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { W, H, CS, CX, CY, BPC } from '../config.js';
 import { COLOR } from '../core/materials.js';
-import { makeBackground } from './background.js';
+import { makeBackground, NL, NP } from './background.js';
 
 export const MAX_ZOOM = 10;
 const SKY_ABOVE = 400; // how far the camera may look above the top of the field
@@ -901,10 +901,38 @@ export class View {
     cam.left = -hw; cam.right = hw; cam.top = hh; cam.bottom = -hh;
     cam.position.set(this.camX + sx, -this.camY + sy, 5);
     cam.updateProjectionMatrix();
-    this.back.update(this.time.value, this.camX);
+    this.backLights(dt, hw, hh);
+    this.back.update(this.time.value, this.camX, this.camY, this.zoom);
     this.setScale(this.zoom);
     this.renderer.render(this.scene, cam);
     if (this.lens) this.renderLens();
+  }
+
+  /** A shockwave through the cave backdrop (explosions, chests, crystals). */
+  pulse(x, y, r) {
+    const p = this.pulses || (this.pulses = []);
+    if (p.length >= NP) p.shift();
+    p.push({ x, y, r, t: 0 });
+  }
+
+  /** Feeds the backdrop the lights it reacts to: balls on screen, laser hits and the pointer. */
+  backLights(dt, hw, hh) {
+    const L = this.back.lights, P = this.back.pulses, b = this.game.balls;
+    L.fill(0); P.fill(0);
+    let n = 0;
+    const put = (x, y, r, s) => { const o = n++ * 4; L[o] = x; L[o + 1] = y; L[o + 2] = r; L[o + 3] = s; };
+    const x0 = this.camX - hw - 80, x1 = this.camX + hw + 80, y0 = this.camY - hh - 80, y1 = this.camY + hh + 80;
+    for (const l of this.game.lasers) if (n < NL - 1) put((l.x + l.w / 2) * 16, l.hy[0] || 0, 60, 1.3);
+    for (let i = 0; i < b.n && n < NL - 1; i++) {
+      const x = b.px[i], y = b.py[i];
+      if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+      const k = b.kind[i];
+      put(x, y, k === 1 ? 34 : k === 2 ? 30 : 24 + b.r[i] * 2, k === 1 ? 0.9 + 0.3 * Math.sin(this.time.value * 18) : 0.75);
+    }
+    if (this.pointer) put(this.pointer[0], this.pointer[1], 70, 0.4);  // a soft lantern where you point
+    const ps = this.pulses || [];
+    for (let i = ps.length - 1; i >= 0; i--) { ps[i].t += dt; if (ps[i].t > 1.1) ps.splice(i, 1); }
+    ps.forEach((p, i) => { P[i * 4] = p.x; P[i * 4 + 1] = p.y; P[i * 4 + 2] = p.t; P[i * 4 + 3] = p.r; });
   }
 
   /** Magnifier: renders a second, zoomed-in view into a square around the pointer. */

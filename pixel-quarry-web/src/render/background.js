@@ -37,38 +37,171 @@ const WALL_VERT = /* glsl */`
     vWorld = w.xy;
     gl_Position = projectionMatrix * viewMatrix * w;
   }`;
+export const NL = 22, NP = 6; // lights (balls, laser hits, the pointer) and shockwaves the backdrop reacts to
 const WALL_FRAG = /* glsl */`
   precision highp float;
-  uniform sampler2D map; uniform float time;
+  uniform sampler2D map, nearMap, farMap; uniform float time;
+  uniform vec3 cam;                       // camera x, y and zoom
+  uniform vec4 lights[${NL}];             // x, y, radius, strength
+  uniform vec4 pulses[${NP}];             // x, y, age (s), blast radius
   in vec2 vUv; in vec2 vWorld; out vec4 outColor;
+  const vec2 FIELD = vec2(${W}.0, ${H}.0);
   float hash(vec2 p) {
     uvec2 v = uvec2(ivec2(floor(p)) + 65536) * 1664525u + 1013904223u;
     v.x += v.y * 1664525u; v.y += v.x * 1664525u; v ^= v >> 16u; v.x += v.y * 1664525u;
     return float(v.x) * (1.0 / 4294967295.0);
   }
+  vec2 uvAt(vec2 q) { return vec2(q.x / FIELD.x, 1.0 - q.y / FIELD.y); }
   void main() {
-    vec3 c = texture(map, vUv).rgb;
     vec2 p = vec2(vWorld.x, -vWorld.y);
     float under = smoothstep(215.0, 280.0, p.y);
-    // caustics in the flooded cave
+    // parallax: the cave behind the holes is deep; layers further back move slower
+    float par = smoothstep(240.0, 380.0, p.y) * smoothstep(0.25, 0.7, cam.z);
+    vec2 rel = p - cam.xy;
+
+    // shockwaves from explosions: a ring that shoves the backdrop outward and flashes
+    vec2 warp = vec2(0.0); float flash = 0.0;
+    for (int i = 0; i < ${NP}; i++) {
+      vec4 s = pulses[i];
+      if (s.w <= 0.0) continue;
+      vec2 d = p - s.xy; float r = length(d) + 0.001;
+      float life = max(0.0, 1.0 - s.z / 1.1), R = s.w * (0.6 + 3.2 * s.z), wdt = 6.0 + s.w * 0.25;
+      float ring = exp(-((r - R) * (r - R)) / (wdt * wdt)) * life * life;
+      warp += d / r * ring * 9.0;
+      flash += ring * 0.45 + life * life * life * exp(-r / (s.w * 1.4)) * 0.9;
+    }
+    // lights: every ball lights the cave as it passes; in the flooded cave it also makes ripples
+    float Ls = 0.0, rip = 0.0; vec2 Ld = vec2(0.0);
+    for (int i = 0; i < ${NL}; i++) {
+      vec4 l = lights[i];
+      if (l.w <= 0.0) continue;
+      vec2 d = l.xy - p; float dist = length(d);
+      float a = l.w / (1.0 + dist * dist / (l.z * l.z)) * smoothstep(l.z * 4.0, l.z * 2.0, dist);
+      Ls += a; Ld += d / (dist + 1.0) * a;
+      rip += sin(dist * 0.32 - time * 9.0) * a * smoothstep(2.0, 18.0, dist);
+    }
+    Ls *= under;
     float aq = under * (1.0 - smoothstep(560.0, 680.0, p.y));
-    float ca = sin(p.x * 0.045 + time * 0.9 + sin(p.y * 0.03 + time * 0.5) * 2.0) * sin(p.y * 0.05 - time * 0.7 + sin(p.x * 0.02) * 2.0);
-    c += vec3(0.3, 0.7, 0.8) * pow(max(ca, 0.0), 3.0) * 0.2 * aq;
-    // glowing motes, one in some cells of a 26 px grid, wandering and twinkling
+    warp += normalize(Ld + 1e-4) * rip * aq * 2.5;
+
+    // far wall: the cave colours, pools of light and everything that lives there
+    vec2 q0 = p - rel * 0.3 * par + warp;
+    vec3 c = texture(map, uvAt(q0)).rgb;
+    vec3 glow = c / max(max(c.r, c.g), max(c.b, 0.05));          // the cave's own light colour
+    glow = mix(vec3(1.0, 0.86, 0.62), glow, 0.55);
+    // slow light rays drifting through the dust
+    float ray = pow(0.5 + 0.5 * sin(q0.x * 0.022 + q0.y * 0.011 + sin(time * 0.22 + q0.y * 0.003) * 2.2), 12.0);
+    c += glow * ray * 0.07 * under * (0.6 + 0.4 * sin(time * 0.5 + q0.x * 0.004));
+    // caustics in the flooded cave
+    float ca = sin(q0.x * 0.045 + time * 0.9 + sin(q0.y * 0.03 + time * 0.5) * 2.0) * sin(q0.y * 0.05 - time * 0.7 + sin(q0.x * 0.02) * 2.0);
+    c += vec3(0.3, 0.7, 0.8) * pow(max(ca, 0.0), 3.0) * (0.2 + 0.6 * abs(rip)) * aq;
+    // misty rock formations further back
+    vec4 fr = texture(farMap, uvAt(p - rel * 0.19 * par + warp * 0.8));
+    c = mix(c, fr.rgb * (1.0 + Ls * 0.8), fr.a);
+    // nearer formations: ledges, stalactites and pillars, rim-lit by passing balls
+    vec2 qn = p - rel * 0.09 * par + warp * 0.6;
+    vec4 nr = texture(nearMap, uvAt(qn));
+    float behind = texture(nearMap, uvAt(qn + normalize(Ld + 1e-4) * 4.0)).a;
+    float rim = max(nr.a - behind, 0.0) * min(Ls * 1.5, 1.6);
+    c = mix(c, nr.rgb * (1.0 + Ls * 1.2) + glow * rim * 0.9, nr.a);
+    // the light itself, the blast flash
+    c += (c * 1.4 + glow * 0.07) * Ls;
+    c += glow * flash * under;
+
+    // glowing motes that drift, twinkle and scatter away from balls
     vec2 id = floor(p / 26.0), f = p - id * 26.0;
     float h = hash(id);
     if (h < 0.4 && under > 0.0) {
       vec2 ctr = 7.0 + vec2(hash(id + 3.0), hash(id + 7.0)) * 12.0;
       ctr += vec2(sin(time * 0.6 + h * 40.0), cos(time * 0.45 + h * 23.0)) * 4.0;
+      vec2 mw = id * 26.0 + ctr, push = vec2(0.0);
+      for (int i = 0; i < ${NL}; i++) {
+        vec4 l = lights[i];
+        if (l.w <= 0.0) continue;
+        vec2 d = mw - l.xy; float dist = length(d) + 0.001;
+        push += d / dist * smoothstep(l.z * 1.6, 0.0, dist) * 9.0;
+      }
+      ctr += clamp(push, -9.0, 9.0);
       float d = length(f - ctr), tw = 0.55 + 0.45 * sin(time * (1.5 + h * 3.0) + h * 60.0);
       vec3 mc = p.y < 650.0 ? vec3(0.75, 0.95, 1.0)
         : p.y < 1850.0 ? (h < 0.2 ? vec3(1.0, 0.55, 0.9) : vec3(0.55, 1.0, 0.9))
         : p.y < 3250.0 ? vec3(0.6, 1.0, 0.65)
         : p.y < 4650.0 ? vec3(0.8, 0.65, 1.0) : vec3(1.0, 0.65, 0.3);
-      c += mc * (smoothstep(2.6, 0.0, d) * 0.85 + smoothstep(9.0, 0.0, d) * 0.18) * tw * under;
+      float near = min(1.0, length(push) * 0.2);                // stirred-up motes flare
+      c += mc * (smoothstep(2.6, 0.0, d) * 0.85 + smoothstep(9.0, 0.0, d) * 0.18) * (tw + near) * under;
     }
     outColor = vec4(c, 1.0);
   }`;
+
+// Rock formations behind the open cave: floating ledges with stalactites below and
+// stalagmites on top, and the odd pillar. Drawn once into a transparent layer.
+function formations(Qn, gen, rand, style) {
+  const R = (a, b) => a + rand() * (b - a);
+  const cw = Math.ceil(W / Qn), ch = Math.ceil(H / Qn);
+  const [cv, g] = canvas(cw, ch);
+  g.setTransform(1 / Qn, 0, 0, 1 / Qn, 0, 0);
+  // only below the ground
+  g.beginPath(); g.moveTo(0, H);
+  for (let x = 0; x <= W; x += 8) g.lineTo(x, gen.column(Math.min(W - 1, x))[0] + 70);
+  g.lineTo(W, H); g.closePath(); g.clip();
+  const zoneOf = (y) => (y < 600 ? 0 : y < 1800 ? 1 : y < 3200 ? 2 : y < 4600 ? 3 : y < 4890 ? 4 : 5);
+  const ledge = (x0, x1, y, k) => {
+    const th = R(10, 26) * style.scale, top = [], bot = [];
+    for (let x = x0; x <= x1; x += 6) {
+      const e = Math.sin(Math.PI * (x - x0) / (x1 - x0)) ** 0.6;          // taper at the ends
+      top.push([x, y - th * 0.5 * e - R(0, 3) * e]);
+    }
+    let x = x1;
+    while (x > x0) {
+      const e = Math.sin(Math.PI * (x - x0) / (x1 - x0)) ** 0.6;
+      const yb = y + th * 0.5 * e + R(0, 3) * e;
+      if (rand() < 0.35 * style.spikes && e > 0.4) {                     // a stalactite
+        const w = R(5, 16) * style.scale, l = (R(0.2, 1) ** 2) * 90 * style.scale * e;
+        bot.push([x, yb], [x - w * 0.5 + R(-2, 2), yb + l], [x - w, yb]);
+        x -= w;
+      } else { bot.push([x, yb]); x -= 6; }
+    }
+    g.fillStyle = style.fill[k];
+    g.beginPath(); g.moveTo(...top[0]);
+    for (const pt of top) g.lineTo(...pt);
+    for (const pt of bot) g.lineTo(...pt);
+    g.closePath(); g.fill();
+    // stalagmites standing on the ledge
+    for (let i = 1; i < top.length - 1; i++) {
+      if (rand() > 0.12 * style.spikes) continue;
+      const [tx, ty] = top[i], w = R(4, 12) * style.scale, l = (R(0.2, 1) ** 2) * 50 * style.scale;
+      g.beginPath(); g.moveTo(tx - w, ty + 2); g.lineTo(tx - w * 0.4 + R(-2, 2), ty - l); g.lineTo(tx + w * 0.2, ty + 2); g.fill();
+    }
+    // light catching the top edge
+    if (style.rim) {
+      g.save(); g.shadowColor = style.rim[k] + '1)'; g.shadowBlur = 6;
+      g.strokeStyle = style.rim[k] + '0.55)'; g.lineWidth = 1.6 * Qn * 0.5;
+      g.beginPath(); g.moveTo(...top[0]); for (const pt of top) g.lineTo(...pt); g.stroke();
+      g.restore();
+    }
+    return top;
+  };
+  for (let y = 300 + R(0, style.band); y < H - 30; y += style.band * R(0.75, 1.25)) {
+    const k = zoneOf(y);
+    let x = R(-300, 0);
+    while (x < W) {
+      const len = R(160, 560) * style.scale, top = ledge(x, x + len, y + R(-30, 30), k);
+      if (rand() < 0.18) {                                                // a pillar down to the next level
+        const [px, py] = top[(top.length * R(0.3, 0.7)) | 0], hgt = style.band * R(0.5, 0.9), w = R(10, 24) * style.scale;
+        g.fillStyle = style.fill[k];
+        g.beginPath();
+        g.moveTo(px - w, py); g.quadraticCurveTo(px - w * 0.35, py - hgt * 0.5, px - w * 1.2, py - hgt);
+        g.lineTo(px + w * 1.2, py - hgt); g.quadraticCurveTo(px + w * 0.35, py - hgt * 0.5, px + w, py);
+        g.closePath(); g.fill();
+        ledge(px - R(50, 140) * style.scale, px + R(50, 140) * style.scale, py - hgt, k);   // the shelf it holds up
+      }
+      x += len + R(80, 380);
+    }
+  }
+  const t = new THREE.CanvasTexture(cv); // raw colours, like the wall
+  t.minFilter = THREE.LinearFilter; t.generateMipmaps = false;
+  return t;
+}
 
 export function makeBackground(gen, seed, skyAbove) {
   const rand = mulberry32(seed + 99);
@@ -371,9 +504,20 @@ export function makeBackground(gen, seed, skyAbove) {
   // the flooded cave and drifting glowing motes (bubbles, spores, sparks, embers)
   const wallTex = new THREE.CanvasTexture(cv); // raw colors: the shader writes them out unchanged
   wallTex.minFilter = THREE.LinearFilter; wallTex.generateMipmaps = false;
+  const farMap = formations(4, gen, rand, {
+    band: 420, scale: 1.6, spikes: 0.7,
+    fill: ['rgba(8,40,58,0.55)', 'rgba(30,14,52,0.55)', 'rgba(8,44,34,0.55)', 'rgba(18,20,70,0.55)', 'rgba(90,26,6,0.5)', 'rgba(170,100,20,0.45)'],
+  });
+  const nearMap = formations(3, gen, rand, {
+    band: 300, scale: 1, spikes: 1,
+    fill: ['#04192a', '#12091f', '#04170f', '#0a0a24', '#2a0802', '#5a2c06'],
+    rim: ['rgba(140,225,255,', 'rgba(230,140,255,', 'rgba(120,255,180,', 'rgba(150,160,255,', 'rgba(255,160,70,', 'rgba(255,245,200,'],
+  });
+  const lights = new Float32Array(NL * 4), pulses = new Float32Array(NP * 4), cam = { value: new THREE.Vector3(W / 2, 400, 1) };
   const wall = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3, transparent: true, depthTest: false, depthWrite: false,
-    uniforms: { map: { value: wallTex }, time },
+    uniforms: { map: { value: wallTex }, nearMap: { value: nearMap }, farMap: { value: farMap }, time, cam,
+      lights: { value: lights }, pulses: { value: pulses } },
     vertexShader: WALL_VERT, fragmentShader: WALL_FRAG,
   }));
   wall.position.set(W / 2, -H / 2, 0);
@@ -406,9 +550,10 @@ export function makeBackground(gen, seed, skyAbove) {
 
   const span = W + 3000;
   return {
-    group,
-    update(t, camX) {
+    group, lights, pulses,
+    update(t, camX, camY = 400, zoom = 1) {
       time.value = t;
+      cam.value.set(camX, camY, zoom);
       for (const m of clouds) {
         const u = m.userData;
         let x = u.x0 + t * u.speed + camX * u.par;

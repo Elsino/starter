@@ -148,6 +148,7 @@ async function start(hotData = {}) {
     if (pointers.size < 2) { if (pinch) dropping = null; pinch = null; }
     if (pointers.size === 0) { pan = null; dropping = null; }
   };
+  canvas.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hover = null; });
   canvas.addEventListener('pointerup', up);
   canvas.addEventListener('pointercancel', up);
 
@@ -358,10 +359,12 @@ async function start(hotData = {}) {
         chestSound();
         if (p && settings.popups) popups.spawn(p[0], p[1], `Treasure! +${fmt(Math.round(n.amount))}`, 'chest');
         if (view.particles) view.burst(n.x, n.y, [1.0, 0.82, 0.3], 26);
+        view.pulse(n.x, n.y, 30);
       } else if (n.type === 'crystal') {
         crystalSound();
         if (p && settings.popups) popups.spawn(p[0], p[1], 'FRENZY ×2!', 'crystal');
         if (view.particles) view.burst(n.x, n.y, [0.8, 0.5, 1.0], 34);
+        view.pulse(n.x, n.y, 40);
         if (view.shakeOn) view.shake = Math.max(view.shake, 0.6);
       } else if (n.type === 'combo') {
         comboSound(Math.log2(n.amount / 50) | 0);
@@ -390,6 +393,10 @@ async function start(hotData = {}) {
       if (p) popups.spawn(p[0], p[1], 'BOOM!', 'boom');
     }
 
+    // the cave backdrop reacts: blasts send shockwaves, the pointer carries a lantern
+    for (let i = 0; running && i < f.blastLog.length && i < 18; i += 3) view.pulse(f.blastLog[i], f.blastLog[i + 1], f.blastLog[i + 2]);
+    const lp = hover || dropping;
+    view.pointer = lp && running ? view.toField(lp.x, lp.y) : null;
     updateLens();
     view.sync(frame);
     hud.update(frame);

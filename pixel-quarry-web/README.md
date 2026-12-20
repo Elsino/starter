@@ -53,6 +53,11 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
   sunken village and light shafts, a glow-mushroom cavern, an emerald geode with diamonds, a sapphire
   and amethyst geode, a sea of liquid iron and the blazing inner core, with shimmering water light
   and drifting glowing motes
+- **Deep, living caves**: behind every hole, misty rock ledges with stalactites, stalagmites and pillars sit at
+  different depths and slide past at their own speed as you scroll (parallax), with slow light rays drifting through
+- **The caves react to you**: every ball carries a light that lights up the cave and catches the rock edges as it
+  passes, glowing motes scatter out of its way, balls ripple the flooded cave, explosions, chests and crystals send a
+  shockwave and flash through the backdrop, and the mouse carries a soft lantern
 - Fast on phones: rock detail is baked once into a texture, the resolution adapts to the frame rate,
   and the scene barely redraws behind the start screen
 - **Drop all** button releases every ball you have room for; every tap drops a ball, even overlapping taps
