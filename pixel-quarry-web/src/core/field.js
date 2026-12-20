@@ -2,7 +2,7 @@
 // Every pixel of a block holds the same material; health and cracks are kept per block,
 // so a block cracks bit by bit and then breaks out whole.
 import { W, H, CS, SHIFT, MASK, CX, CY, BLOCK, BSHIFT, BPC, BW, BH } from '../config.js';
-import { AIR, BEDROCK, TNT, CORE, GATE, SEAL, FALLS, SAND, blockHp, isFluid, gateAtRow } from './materials.js';
+import { AIR, BEDROCK, TNT, CORE, GATE, SEAL, FALLS, SAND, blockHp, isFluid, gateAtRow, FINDS } from './materials.js';
 import { SPREAD } from './generator.js';
 
 const MAX_EVENTS = 6000;
@@ -35,6 +35,68 @@ export class Field {
     this.moved = 0;            // blocks that fell or flowed this frame (for sound)
     this.gateOpen = [false, false, false]; // a boss gate only takes damage once the floor above it is cleared
     this.sealBumps = 0;        // hits on sealed floors and locked gates (the interface points at the floor's progress)
+    // fog of war: blocks you have seen. Rock you haven't dug near stays dark, and what's inside it
+    // (ore, chests, crystals, fossils, TNT, caves, water and lava) looks like plain rock
+    this.seen = new Uint8Array(BW * BH);
+    this.sight = 2;            // blocks you see around anything you dig out
+    this.seenWait = [];        // open blocks found in chunks not generated yet: their caves open up later
+    this.seenCount = 0;
+  }
+
+  /** Lifts the fog around block (bx, by). An open block it uncovers (a cave, a pocket of water) lifts the fog
+   *  around itself too, so breaking into a cave shows all of it. */
+  reveal(bx, by, r = this.sight) {
+    const q = this.revealQ || (this.revealQ = []), r2 = r * r + 1;
+    q.length = 0; q.push(bx, by);
+    while (q.length) {
+      const y0 = q.pop(), x0 = q.pop();
+      for (let dy = -r; dy <= r; dy++) {
+        const y = y0 + dy;
+        if (y < 0 || y >= BH) continue;
+        for (let dx = -r; dx <= r; dx++) {
+          const x = x0 + dx;
+          if (x < 0 || x >= BW || dx * dx + dy * dy > r2) continue;
+          const i = y * BW + x;
+          if (this.seen[i]) continue;
+          this.seen[i] = 1; this.seenCount++;
+          const ci = (y >> BPC_SHIFT) * CX + (x >> BPC_SHIFT);
+          if (!this.mat[ci]) { this.seenWait.push(i); continue; }
+          this.markDirty(ci);
+          const id = this.block(x, y);
+          if (id === AIR || isFluid(id)) q.push(x, y);
+        }
+      }
+    }
+  }
+
+  /** Shows the hidden finds (ore, chests, crystals, fossils, TNT) within `r` pixels of (x, y), and nothing else:
+   *  what a magnet senses. Returns how many it found. */
+  sense(x, y, r) {
+    const b0 = Math.max(0, (x - r) >> BSHIFT), b1 = Math.min(BW - 1, (x + r) >> BSHIFT);
+    const c0 = Math.max(0, (y - r) >> BSHIFT), c1 = Math.min(BH - 1, (y + r) >> BSHIFT);
+    let n = 0;
+    for (let by = c0; by <= c1; by++) for (let bx = b0; bx <= b1; bx++) {
+      const i = by * BW + bx;
+      if (this.seen[i] || !FINDS[this.block(bx, by)]) continue;
+      const dx = bx * BLOCK + BLOCK / 2 - x, dy = by * BLOCK + BLOCK / 2 - y;
+      if (dx * dx + dy * dy > r * r) continue;
+      this.seen[i] = 1; this.seenCount++; n++;
+      this.markDirty((by >> BPC_SHIFT) * CX + (bx >> BPC_SHIFT));
+    }
+    return n;
+  }
+
+  /** Open blocks the fog reached before their chunk existed: lift the fog around them now. */
+  revealWaiting() {
+    if (!this.seenWait.length) return;
+    const wait = this.seenWait; this.seenWait = [];
+    for (const i of wait) {
+      const x = i % BW, y = (i / BW) | 0, ci = (y >> BPC_SHIFT) * CX + (x >> BPC_SHIFT);
+      if (!this.mat[ci]) { this.seenWait.push(i); continue; }
+      this.markDirty(ci);
+      const id = this.block(x, y);
+      if (id === AIR || isFluid(id)) { this.seen[i] = 0; this.seenCount--; this.reveal(x, y); }
+    }
   }
 
   /** Wakes up loose blocks around (bx, by): something under or beside them changed. */
@@ -193,6 +255,7 @@ export class Field {
     if (id === TNT) this.blasts.push(cx, cy, TNT_RADIUS, 0); // power 0: the game fills in TNT power
     if (id === CORE && y0 + BLOCK >= H && !this.coreReached) this.coreReached = { x: cx, y: cy }; // the center of the Earth
     this.wake(bx, by);
+    this.reveal(bx, by);
     return id;
   }
 

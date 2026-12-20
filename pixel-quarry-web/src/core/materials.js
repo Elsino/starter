@@ -125,3 +125,12 @@ export function layerAt(depth) {
   for (const x of LAYERS) if (depth >= x.from) l = x;
   return l;
 }
+
+/** Finds a magnet can sense through the fog of war. */
+export const FINDS = new Uint8Array(256);
+for (const id of [COPPER, SILVER, GOLD, DIAMOND, TNT, CHEST, CRYSTAL, FOSSIL]) FINDS[id] = 1;
+/** Blocks the fog of war draws as plain rock until you dig near them: finds, caves, liquids, sand and gravel. */
+export const HIDDEN = new Uint8Array(256);
+for (const id of [AIR, WATER, LAVA, SAND, GRAVEL]) HIDDEN[id] = 1;
+for (let id = 0; id < 256; id++) if (FINDS[id]) HIDDEN[id] = 1;
+

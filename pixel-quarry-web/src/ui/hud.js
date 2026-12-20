@@ -1,5 +1,5 @@
 // HTML interface over the canvas: top bar, upgrade shop, minimap.
-import { W, H, CX, DROP_COST, BW, BH } from '../config.js';
+import { W, H, CX, DROP_COST, BW, BH, BLOCK } from '../config.js';
 import { UPGRADES, GROUPS, WEAPONS } from '../core/economy.js';
 import { COLOR, LAYERS, layerAt, AIR, kmAt, EARTH_KM, CENTER_Y, GATES, FLOORS } from '../core/materials.js';
 import { fmt, fmtWhole, fmtKm } from './format.js';
@@ -214,7 +214,12 @@ export class Hud {
         const ci = (y >> 8) * CX + (x >> 8);
         const o = (my * w + mx) * 4;
         if (!f.ready[ci]) { img[o] = 30; img[o + 1] = 24; img[o + 2] = 20; img[o + 3] = 255; continue; }
-        const id = f.get(x, y);
+        let id = f.get(x, y);
+        if (!f.seen[((y / BLOCK) | 0) * BW + ((x / BLOCK) | 0)]) { // fog of war: a dim, plain rock colour
+          const hc = COLOR[this.game.gen.hostAt(x, y)] || 0x303030;
+          img[o] = (hc >> 16) * 0.3; img[o + 1] = ((hc >> 8) & 255) * 0.3; img[o + 2] = (hc & 255) * 0.36; img[o + 3] = 255;
+          continue;
+        }
         if (id === AIR) {
           if (y < 300 && my < 12) { img[o] = 124; img[o + 1] = 196; img[o + 2] = 240; }
           else { img[o] = 12; img[o + 1] = 8; img[o + 2] = 6; }

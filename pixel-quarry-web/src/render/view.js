@@ -3,8 +3,8 @@
 // and a soft cast shadow), balls are shaded spheres, and the sky and the hidden
 // picture sit behind.
 import * as THREE from 'three';
-import { W, H, CS, CX, CY, BPC } from '../config.js';
-import { COLOR, SOLID } from '../core/materials.js';
+import { W, H, CS, CX, CY, BPC, BW, BH, BLOCK } from '../config.js';
+import { COLOR, SOLID, HIDDEN, BEDROCK } from '../core/materials.js';
 import { CANNON_WEAPONS } from '../core/game.js';
 import { makeBackground, NL, NP } from './background.js';
 
@@ -47,7 +47,7 @@ const FRAG = /* glsl */`
   float hash(vec2 p) { return float(pcg(uvec2(ivec2(floor(p)) + 65536)).x) * (1.0 / 4294967295.0); }
   // raw id (0..1) of the block holding a pixel given in this chunk's local coordinates, reaching into neighbors.
   // The material textures hold one texel per 16×16 block (every pixel of a block is the same rock).
-  float rawId(ivec2 c) {
+  float rawTex(ivec2 c) {
     ivec2 b = c >> 4;
     if (b.y < 0) {
       if (b.x < 0) return texelFetch(mapUL, b + 16, 0).r;
@@ -57,6 +57,16 @@ const FRAG = /* glsl */`
     if (b.x < 0) return texelFetch(mapL, ivec2(b.x + 16, b.y), 0).r;
     if (b.x > 15) return texelFetch(mapR, ivec2(b.x - 16, b.y), 0).r;
     return texelFetch(map, b, 0).r;
+  }
+  // fog of war: blocks you haven't seen are stored 128 higher
+  float rawId(ivec2 c) { float v = rawTex(c); return v > 0.5 && v < 0.99 ? v - 128.0 / 255.0 : v; }
+  float fogAt(ivec2 c) { float v = rawTex(c); return v > 0.5 && v < 0.99 ? 1.0 : 0.0; }
+  // the fog, blended smoothly between block centres so its edge is soft
+  float fogLevel(vec2 p) {
+    vec2 q = p - 8.0, b = floor(q / 16.0), t = smoothstep(0.0, 1.0, (q - b * 16.0) / 16.0);
+    ivec2 c0 = ivec2(b * 16.0 + 8.0 - origin);
+    float f00 = fogAt(c0), f10 = fogAt(c0 + ivec2(16, 0)), f01 = fogAt(c0 + ivec2(0, 16)), f11 = fogAt(c0 + ivec2(16, 16));
+    return mix(mix(f00, f10, t.x), mix(f01, f11, t.x), t.y);
   }
   // light from the flying balls near this point (n: surface normal, field y down)
   vec3 ballLight(vec2 p, vec3 n) {
@@ -369,6 +379,12 @@ const FRAG = /* glsl */`
       vec3 lum = vec3(dot(col, vec3(0.3, 0.59, 0.11)));
       col = mix(col, mix(lum, col, 1.25), far * 0.6);
       if (special) col = mix(col, pal(id) * (1.05 + 0.25 * sin(time * 3.0 + bh * 6.0)), far * 0.6);
+      // fog of war: rock you haven't dug near sinks into the dark
+      float fogK = fogLevel(p);
+      if (fogK > 0.0) {
+        float lumF = dot(col, vec3(0.3, 0.55, 0.15));
+        col = mix(col, mix(vec3(lumF), col, 0.45) * vec3(0.26, 0.29, 0.36), fogK * 0.93);
+      }
       // night and rain near the surface: darker, bluer, wet
       float sk = smoothstep(430.0, 170.0, p.y);
       col = mix(col, col * vec3(0.32, 0.38, 0.6), night.x * sk * (glow ? 0.3 : 1.0));
@@ -748,7 +764,7 @@ export class View {
 
     // one mesh + two 1-byte textures (material, wear) per chunk
     const geo = new THREE.PlaneGeometry(CS, CS);
-    this.chunkTex = []; this.chunkMesh = []; this.wearTex = [];
+    this.chunkTex = []; this.chunkMesh = []; this.wearTex = []; this.host = new Uint8Array(BW * BH);
     for (let ci = 0; ci < CX * CY; ci++) {
       this.chunkTex.push(byteTex(new Uint8Array(BPC * BPC), BPC, BPC)); // one texel per block
       const wt = new THREE.DataTexture(new Uint8Array(BPC * BPC * 2), BPC, BPC, THREE.RGFormat, THREE.UnsignedByteType);
@@ -1092,8 +1108,17 @@ export class View {
       const ci = dl[k], m = f.mat[ci];
       f.dirtyFlag[ci] = 0;
       if (!m) continue;
-      const tex = this.chunkTex[ci], d = tex.image.data;
-      for (let by = 0, i = 0; by < BPC; by++) for (let bx = 0; bx < BPC; bx++, i++) d[i] = m[(by << 12) | (bx << 4)];
+      const tex = this.chunkTex[ci], d = tex.image.data, seen = f.seen, host = this.host, gen = g.gen;
+      const bx0 = (ci % CX) * BPC, by0 = ((ci / CX) | 0) * BPC;
+      // fog of war: a block you haven't seen is drawn 128 higher (the shader darkens it), and a hidden find,
+      // cave or liquid as the plain rock around it
+      for (let by = 0, i = 0; by < BPC; by++) for (let bx = 0; bx < BPC; bx++, i++) {
+        const id = m[(by << 12) | (bx << 4)], X = bx0 + bx, Y = by0 + by;
+        if (X >= BW || Y >= BH || seen[Y * BW + X] || id === BEDROCK) { d[i] = id; continue; }
+        const k = Y * BW + X;
+        if (HIDDEN[id]) { if (!host[k]) host[k] = gen.hostAt(X * BLOCK + BLOCK / 2, Y * BLOCK + BLOCK / 2) || 1; d[i] = host[k] + 128; }
+        else d[i] = id + 128;
+      }
       tex.needsUpdate = true;
       this.chunkMesh[ci].visible = true;
     }
@@ -1149,7 +1174,8 @@ export class View {
       extra(c.x, c.y, 11, 9, CANNON_WEAPONS.indexOf(c.w) / 8, c.flash, 0);
     }
     this.syncGuides(g);
-    for (const c of g.critters) extra(c.x, c.y, c.kind ? 6 : 9, c.kind ? 8 : 7, (c.phase % 1 + 1) % 1 * 0.99);
+    const seenAt = (x, y) => f.seen[Math.min(BH - 1, Math.max(0, (y / BLOCK) | 0)) * BW + Math.min(BW - 1, Math.max(0, (x / BLOCK) | 0))];
+    for (const c of g.critters) if (seenAt(c.x, c.y)) extra(c.x, c.y, c.kind ? 6 : 9, c.kind ? 8 : 7, (c.phase % 1 + 1) % 1 * 0.99);
     this.ballMesh.geometry.instanceCount = n;
     if (n) {
       this.ballAttr.clearUpdateRanges(); this.ballAttr.addUpdateRange(0, n * 4); this.ballAttr.needsUpdate = true;
@@ -1316,7 +1342,8 @@ export class View {
       put(x, y, k === 1 ? 34 : k === 2 ? 30 : 24 + b.r[i] * 2, k === 1 ? 0.9 + 0.3 * Math.sin(this.time.value * 18) : 0.75);
     }
     for (const r of this.game.bots) if (n < NL - 1 && r.x > x0 && r.x < x1 && r.y > y0 && r.y < y1) put(r.x, r.y, 36, 0.7);
-    for (const c of this.game.critters) if (c.kind && n < NL - 1 && c.x > x0 && c.x < x1 && c.y > y0 && c.y < y1) put(c.x, c.y, 50, 0.9);
+    const seen = this.game.field.seen;
+    for (const c of this.game.critters) if (c.kind && seen[Math.min(BH - 1, Math.max(0, (c.y / BLOCK) | 0)) * BW + Math.min(BW - 1, Math.max(0, (c.x / BLOCK) | 0))] && n < NL - 1 && c.x > x0 && c.x < x1 && c.y > y0 && c.y < y1) put(c.x, c.y, 50, 0.9);
     if (this.pointer) put(this.pointer[0], this.pointer[1], 70, 0.4);  // a soft lantern where you point
     const ps = this.pulses || [];
     for (let i = ps.length - 1; i >= 0; i--) { ps[i].t += dt; if (ps[i].t > 1.1) ps.splice(i, 1); }

@@ -66,6 +66,7 @@ export class Balls {
       if (d < best) { best = d; tx = (bx + 0.5) * BLOCK; ty = (by + 0.5) * BLOCK; }
     }
     this.tx[i] = tx; this.ty[i] = ty;
+    field.sense(this.px[i], this.py[i], range); // a magnet is a prospecting tool: it shows the finds hidden around it
   }
 
   /** Damage for one hit, with the frenzy multiplier, the impact speed and a chance of a critical hit. */

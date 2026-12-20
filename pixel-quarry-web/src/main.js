@@ -33,7 +33,10 @@ async function start(hotData = {}) {
   // later worlds: tougher rock (and richer, through the mods)
   const ex = !daily && meta.world > 1 ? expedition(meta.expedition) : null; // the world chosen at the last rebirth
   WORLD.hpMul = daily ? (rule.id === 'heavy' ? 1.5 : 1) : (1 + 0.25 * (meta.world - 1)) * (ex?.hp || 1);
-  const seed = daily ? today : (save && save.seed) || saved.seed || meta.seed || 20261220;
+  // every new game digs a new world (?seed=123 in the address picks one, for testing or sharing a world)
+  const urlSeed = +new URLSearchParams(location.search).get('seed') || 0;
+  if (!daily && !save && !saved.seed && !meta.seed) { meta.seed = urlSeed || 1 + Math.floor(Math.random() * 2 ** 30); saveMeta(meta); }
+  const seed = daily ? today : (save && save.seed) || saved.seed || urlSeed || meta.seed;
   const game = new Game(seed, {
     mods: makeMods(meta, rule), limit: daily ? DAILY_SECONDS : 0, terrain: ex?.gen,
     startCoins: daily ? (rule.id === 'rich' ? 2000 : 30) : startCoins(meta.perks.rich || 0),
@@ -179,6 +182,7 @@ async function start(hotData = {}) {
         return;
       }
       fresh = true;
+      meta.seed = 0; // the next game digs a new world
       saveMeta(meta);
       await within(2000, deleteSave());
       location.reload();

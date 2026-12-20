@@ -58,6 +58,7 @@ export class Game {
     // floors: each band of rock is sealed underneath until most of it has been dug out
     this.surfRow = new Int16Array(BW);
     for (let bx = 0; bx < BW; bx++) this.surfRow[bx] = Math.round(this.gen.column(bx * BLOCK)[0] / BLOCK);
+    this.revealSurface();
     this.floor = 0;        // index into FLOORS of the first floor still sealed (FLOORS.length: all open)
     this.floorPct = 0;     // how much of the band above that floor is open, 0..1
     this.floorT = 0;
@@ -216,11 +217,28 @@ export class Game {
       if (best < 0) return 0;
       const { mat, hp } = this.gen.generateChunk(best);
       this.field.setChunk(best, mat, hp);
+      this.field.revealWaiting();
       if (now() - t0 > budgetMs) {
         for (let ci = 0; ci < CX * CY; ci++) if (!this.field.ready[ci]) left++;
         return left;
       }
     }
+  }
+
+  /** Fog of war: the sky is open, and you can see a little way into the ground from it. */
+  revealSurface() {
+    const f = this.field;
+    for (let bx = 0; bx < BW; bx++) for (let by = 0; by < this.surfRow[bx]; by++) if (!f.seen[by * BW + bx]) { f.seen[by * BW + bx] = 1; f.seenCount++; }
+    for (let bx = 0; bx < BW; bx++) if (this.surfRow[bx] > 0) f.reveal(bx, this.surfRow[bx] - 1);
+  }
+
+  /** The fog as runs of unseen / seen blocks (small enough for the save). */
+  seenRuns() {
+    const s = this.field.seen, runs = [];
+    let cur = 0, n = 0;
+    for (let i = 0; i < s.length; i++) { if (s[i] !== cur) { runs.push(n); cur = s[i]; n = 0; } n++; }
+    runs.push(n);
+    return runs;
   }
 
   generateAll() { while (this.generate(1e9) > 0); }
@@ -631,7 +649,7 @@ export class Game {
     }
     return {
       version: 2, seed: this.seed, time: this.time, wonAt: this.wonAt, eco: this.eco.toJSON(), mined: f.mined, deepest: f.deepest, weapon: this.weapon,
-      floor: this.floor, cannons: this.cannons.map((c) => ({ x: c.x, y: c.y, w: c.w })), gates: this.gates.map((g) => g.hp), stats: this.stats, goals: this.goals, income: this.income, income5: this.income5, bonus: this.bonus, active: [...f.active], chunks,
+      floor: this.floor, cannons: this.cannons.map((c) => ({ x: c.x, y: c.y, w: c.w })), gates: this.gates.map((g) => g.hp), stats: this.stats, goals: this.goals, income: this.income, income5: this.income5, bonus: this.bonus, active: [...f.active], chunks, seen: this.seenRuns(),
     };
   }
 
@@ -665,6 +683,32 @@ export class Game {
       this.field.touched[c.ci] = 1;
     }
     for (const k of save.active || []) this.field.active.add(k);
+    // fog of war: as saved, or (an older save) lifted around every block that was dug out
+    const f = this.field;
+    f.seen.fill(0); f.seenCount = 0; f.seenWait.length = 0;
+    if (Array.isArray(save.seen)) {
+      let i = 0, on = 0;
+      for (const n of save.seen) { if (on) f.seen.fill(1, i, Math.min(f.seen.length, i + n)); i += n; on ^= 1; }
+      for (let k = 0; k < f.seen.length; k++) f.seenCount += f.seen[k];
+      // caves seen in chunks that are rebuilt later still need their open blocks found
+      for (let k = 0; k < f.seen.length; k++) {
+        const x = k % BW, y = (k / BW) | 0;
+        if (f.seen[k] && !f.ready[(y >> 4) * CX + (x >> 4)]) f.seenWait.push(k);
+      }
+      f.seenWait = f.seenWait.filter((k) => { const x = k % BW, y = (k / BW) | 0; return y >= this.surfRow[x]; });
+    } else {
+      this.revealSurface();
+      for (const ch of save.chunks || []) {
+        const cx = ch.ci % CX, cy = (ch.ci / CX) | 0;
+        for (let by = cy * 16; by < cy * 16 + 16 && by < BH; by++) for (let bx = cx * 16; bx < cx * 16 + 16 && bx < BW; bx++) {
+          const id = f.block(bx, by);
+          if (id !== AIR && !isFluid(id)) continue;
+          const was = this.gen.blockAt(bx * BLOCK + BLOCK / 2, by * BLOCK + BLOCK / 2, this.gen.column(bx * BLOCK).slice());
+          if (was !== AIR && !isFluid(was)) f.reveal(bx, by);
+        }
+      }
+    }
+    for (let ci = 0; ci < CX * CY; ci++) if (f.ready[ci]) f.markDirty(ci);
   }
 
   get freeIn() { return Math.max(0, FREE_DROP_EVERY - this.freeTimer); }

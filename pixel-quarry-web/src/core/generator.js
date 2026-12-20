@@ -56,6 +56,18 @@ export class Generator {
     return c;
   }
 
+  /** The plain rock a block would be without its find, cave or liquid: what the fog of war shows in its place. */
+  hostAt(x, y) {
+    const c = this.column(x);
+    if (y < c[0]) return AIR;
+    if (y >= c[5]) return CORE;
+    let layer = 0;
+    while (layer < 4 && y >= c[layer + 1]) layer++;
+    if (y < c[0] + BLOCK) return GRASS;
+    if (layer < 4 && this.nPocket(x * 0.012, y * 0.012) > 0.68) return LAYER_MATS[layer + 1];
+    return LAYER_MATS[layer];
+  }
+
   /** Material of the block whose center is (x, y); c is this.column(x). */
   blockAt(x, y, c) {
     const surface = c[0], floor = c[5];
