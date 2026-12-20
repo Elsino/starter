@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pixel Quarry</title>
-<meta name="claude:search" content="Pixel Quarry is an incremental digging game: drop bouncing balls from the surface and dig 6,371 km through ten million pixels of crust, mantle and molten iron to reach the center of the Earth. Broken pixels earn coins for upgrades, a ruler shows real depth in km, a magnifier shows cracks up close, and digging reveals a hidden picture of a buried town, fossils and crystal caves. It looks like a pixel-art cross-section of the earth inside a dark mining-machine frame, similar to Breakout or Plinko crossed with an idle clicker.">
+<meta name="claude:search" content="Pixel Quarry is an incremental digging game: drop bouncing balls from the surface and dig 6,371 km through blocks of crust, mantle and molten iron to reach the center of the Earth. Broken blocks earn coins for upgrades, a ruler shows real depth in km, a magnifier shows cracks up close, and digging reveals a hidden picture of a buried town, fossils and crystal caves. It looks like a blocky pixel-art cross-section of the earth inside a dark mining-machine frame, similar to Breakout or Plinko crossed with an idle clicker.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
@@ -23,6 +23,36 @@ h1,h2,.num,button{font-family:"Lilita One",Nunito,system-ui,sans-serif;font-weig
 .pop{position:absolute;left:0;top:0;pointer-events:none;opacity:0;font:20px "Lilita One",Nunito,sans-serif;color:#ffd34d;text-shadow:0 2px 0 #4a2a06,0 0 10px rgba(0,0,0,.6);white-space:nowrap;will-change:transform,opacity}
 .pop.ore10{color:#f2a866}.pop.ore11{color:#eef3fb}.pop.ore12{color:#ffd34d;font-size:24px}
 .pop.boom{color:#ff7a3c;font-size:32px;text-shadow:0 3px 0 #5a1606,0 0 16px rgba(255,140,40,.7)}
+.pop.ore13{color:#9ff8ff;font-size:26px;text-shadow:0 2px 0 #0a3a4a,0 0 14px rgba(120,240,255,.8)}
+.pop.chest{color:#ffd34d;font-size:30px;text-shadow:0 3px 0 #4a2a06,0 0 18px rgba(255,200,60,.9)}
+.pop.crystal{color:#e2b6ff;font-size:34px;text-shadow:0 3px 0 #3a0a5a,0 0 20px rgba(200,120,255,.9)}
+.pop.combo{color:#7ff0c8;font-size:28px;text-shadow:0 3px 0 #08382a,0 0 16px rgba(100,255,200,.7)}
+/* weapons */
+#weapons{position:absolute;left:84px;bottom:10px;display:flex;gap:6px;z-index:2}
+.wpn{width:66px;height:66px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;border-radius:12px;border:2px solid var(--line);background:rgba(33,22,15,.92);color:var(--ink);position:relative;padding:4px 2px 6px;cursor:pointer;box-shadow:0 3px 0 rgba(0,0,0,.35)}
+.wpn svg{width:24px;height:24px}
+.wpn .wn{font:14px "Lilita One",sans-serif;line-height:1}
+.wpn .wc{font:800 10px Nunito,sans-serif;color:var(--mute);line-height:1.1;white-space:nowrap}
+.wpn kbd{position:absolute;top:2px;left:5px;font:800 10px Nunito,sans-serif;color:var(--mute);background:none;border:0;padding:0;box-shadow:none}
+.wpn:hover{border-color:var(--gold)}
+.wpn.sel{border-color:var(--gold);background:linear-gradient(180deg,#5a3d1d,#3a2614);color:var(--gold);box-shadow:0 0 0 2px rgba(245,185,58,.25),0 0 18px rgba(245,185,58,.35)}
+.wpn.sel .wc{color:var(--ink)}
+.wpn.locked{opacity:.55}.wpn.locked .wc{color:var(--mute)}
+.wpn.wait .wc{color:#ff9a8a}
+#wp-laser::after{content:"";position:absolute;left:7px;right:7px;bottom:3px;height:3px;border-radius:2px;background:linear-gradient(90deg,#ff6f9a calc(var(--charge,1)*100%),rgba(255,255,255,.12) 0)}
+.wpn:focus-visible{outline:3px solid var(--cyan);outline-offset:2px}
+#frenzyFx{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 90px 12px rgba(190,110,255,.6);animation:frz .6s ease-in-out infinite alternate}
+@keyframes frz{from{opacity:.45}to{opacity:1}}
+#frenzyChip{border-color:#b26cff}#frenzyChip .num{color:#e2b6ff}
+#comboChip .num{color:#7ff0c8}
+#bar .chip[hidden]{display:none}
+/* shop sections */
+.grp{display:grid;gap:8px;margin-bottom:10px}
+.grp h3{margin:6px 0 0;font:20px "Lilita One",sans-serif;font-weight:400;color:var(--gold)}
+.grp p{margin:-6px 0 2px;color:var(--mute);font:700 13px Nunito,sans-serif}
+.up.unlock:not(:disabled){border-color:var(--gold);background:linear-gradient(180deg,#4a3218,#33220f)}
+.up.owned{opacity:.75}.up.owned .up-cost{background:#2f4a2a;color:#bfe8b0}
+.up.locked{opacity:.4}
 .earth{width:150px;height:150px;margin:0 auto 6px;display:block;filter:drop-shadow(0 10px 24px rgba(0,0,0,.6))}
 #marker{position:absolute;top:0;left:0;width:2px;height:100%;margin-left:-1px;background:linear-gradient(var(--gold),transparent 40%);opacity:.55;pointer-events:none}
 
@@ -56,7 +86,7 @@ h1,h2,.num,button{font-family:"Lilita One",Nunito,system-ui,sans-serif;font-weig
 #winStats span{font-size:13px;color:var(--mute);font-weight:700}
 .win-btns button{font:24px "Lilita One",sans-serif;padding:10px 30px;border-radius:14px;border:0;background:var(--gold);color:var(--gold-ink);cursor:pointer;box-shadow:0 5px 0 #8a560f;min-height:52px}
 .meter{height:8px;border-radius:5px;background:#3a2919;margin-top:5px;overflow:hidden}
-#hint{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);background:rgba(24,15,10,.92);border:2px solid var(--gold);color:var(--ink);padding:8px 14px;border-radius:12px;font-weight:800;pointer-events:none;white-space:nowrap;max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis}
+#hint{position:absolute;left:50%;bottom:86px;transform:translateX(-50%);background:rgba(24,15,10,.92);border:2px solid var(--gold);color:var(--ink);padding:8px 14px;border-radius:12px;font-weight:800;pointer-events:none;white-space:nowrap;max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis}
 #tools{position:absolute;right:10px;bottom:10px;display:flex;gap:6px}
 #tools button{min-width:44px;height:44px;padding:0 12px;border-radius:10px;border:2px solid var(--line);background:rgba(33,22,15,.92);color:var(--ink);font-size:17px;cursor:pointer}
 #tools button:hover{border-color:var(--gold)}
@@ -233,7 +263,12 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
   #panel.open{max-height:46dvh}
   .brand,#mapWrap,.keys{display:none}
   #saved{top:auto;bottom:66px}
-  #shop{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+  #shop{display:block}
+  .grp{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+  .grp h3,.grp p{grid-column:1/-1}
+  #weapons{left:auto;right:6px;bottom:124px;flex-direction:column;gap:5px}
+  .wpn{width:56px;height:56px}.wpn kbd{display:none}.wpn .wn{font-size:12px}.wpn svg{width:20px;height:20px}
+  #hint{bottom:112px}
   #shopToggle{display:block}
   #tools{left:52px;right:6px;bottom:6px;flex-wrap:wrap;justify-content:flex-end;gap:5px}
   #tools button{padding:0 10px;font-size:15px}
@@ -254,6 +289,7 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
 <main id="stage">
   <canvas id="game" aria-label="Pixel Quarry play field: click or tap to drop balls"></canvas>
   <div id="vignette"></div>
+  <div id="frenzyFx" hidden></div>
   <div id="marker" hidden></div>
   <canvas id="ruler" aria-hidden="true"></canvas>
   <div id="bar">
@@ -261,7 +297,10 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
     <div class="chip" id="depthChip"><small>Deepest below sea level · <span id="layer">Crust</span></small><span class="num" id="depth">0 m</span><div class="meter"><div id="depthBar"></div></div><small id="toCenter">6,371 km to the center of the Earth</small></div>
     <div class="chip"><small>Rocks mined · <span id="minedPct">0%</span></small><span class="num" id="mined">0</span></div>
     <div class="chip"><small>Balls in flight</small><span class="num" id="balls">0</span></div>
+    <div class="chip" id="comboChip" hidden><small>Combo</small><span class="num" id="combo">0</span></div>
+    <div class="chip" id="frenzyChip" hidden><small>Crystal frenzy</small><span class="num" id="frenzy">×2</span></div>
   </div>
+  <div id="weapons" role="radiogroup" aria-label="Weapon"></div>
   <div id="lens" hidden><span id="lensZoom">×6</span></div>
   <div id="toast" hidden></div>
   <div id="hint" hidden></div>
@@ -363,11 +402,12 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
       </section>
       <section id="tab-controls" role="tabpanel" aria-labelledby="t-controls" hidden>
     <div class="keys big-keys">
-      <kbd>Click</kbd> / hold: drop balls<br>
+      <kbd>Click</kbd> / hold: use the selected weapon<br>
+      <kbd>1</kbd> balls · <kbd>2</kbd> bomb · <kbd>3</kbd> drill · <kbd>4</kbd> laser<br>
       <kbd>Wheel</kbd>: zoom where you point (up to ×10) · <kbd>Z</kbd>: magnifier<br>
       <kbd>Shift</kbd>+<kbd>Wheel</kbd>, <kbd>W</kbd><kbd>S</kbd> or <kbd>Space</kbd>+drag: scroll<br>
       <kbd>Right-drag</kbd>: pan · <kbd>F</kbd>: fit width · <kbd>M</kbd>: mute · <kbd>F5</kbd>: save<br>
-      Red striped rock is TNT: hit it to blow a crater<br>
+      Red striped blocks are TNT: hit one to blow a crater<br>
       Touch: tap to drop, two fingers to pan and zoom
     </div>
       </section>
@@ -381,9 +421,11 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
     <header class="sheet-head"><h2 id="helpTitle">How to play</h2><button id="helpClose" class="x" type="button" aria-label="Close">×</button></header>
     <div class="sheet-body help">
       <p><b>1. Drop balls.</b> Click or tap the ground. Hold to keep dropping, or press <b>Drop all</b>. Each ball costs 2 coins; when you are broke you still get a free ball every few seconds.</p>
-      <p><b>2. Dig.</b> Balls bounce, crack and break the rock. Every rock you break pays coins. Copper, silver and gold veins pay much more. Red striped TNT blows a crater.</p>
-      <p><b>3. Upgrade.</b> Spend coins on more balls, harder hits, bigger balls and an auto-dropper.</p>
-      <p><b>4. Go deep.</b> The ruler on the left shows the real depth in km. Each layer of the Earth hides its own glowing cave. Reach the center, 6,371 km down, to win.</p>
+      <p><b>2. Dig.</b> The ground is made of blocks. The top rows break in one hit; deeper blocks take more hits and pay more. Every hit cracks a block a bit more until it bursts. Copper, silver, gold and diamond pay much more. Red striped TNT blows a crater.</p>
+      <p><b>3. Look for treasure.</b> Gold-banded <b>chests</b> are full of coins. Glowing violet <b>power crystals</b> start a frenzy: double damage for a while. Break many blocks quickly for a <b>combo</b> bonus.</p>
+      <p><b>4. Weapons.</b> Pick a weapon on the weapon bar (or keys 1–4). <b>Bombs</b> blow up on contact, <b>drills</b> grind straight down, and the <b>laser</b> burns a column from the sky and recharges by itself. Unlock them in the Upgrades panel; each has its own upgrades.</p>
+      <p><b>5. Upgrade.</b> Damage makes every weapon stronger. Critical hits, ore luck, the prospector and treasure hunter make you richer.</p>
+      <p><b>6. Go deep.</b> The ruler on the left shows the real depth in km. Each layer of the Earth hides its own glowing cave. Reach the center, 6,371 km down, to win.</p>
       <p><b>Look closer:</b> zoom with the wheel or two fingers, and use the magnifier to see cracks up close.</p>
     </div>
     <footer class="sheet-foot"><span></span><button id="helpDone" class="primary" type="button">Got it</button></footer>

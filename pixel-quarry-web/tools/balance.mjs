@@ -4,12 +4,12 @@ import { Game } from '../src/core/game.js';
 import { UPGRADES } from '../src/core/economy.js';
 import { DT, W, HOLD_RATE } from '../src/config.js';
 
-const minutes = Number(process.argv[2] || 20);
+const minutes = Number(process.argv[2] || 40);
 const seed = Number(process.argv[3] || 20261220);
 const g = new Game(seed);
 let t0 = Date.now();
 g.generateAll();
-console.log(`generated 10M pixels in ${Date.now() - t0} ms`);
+console.log(`generated the field in ${Date.now() - t0} ms`);
 
 t0 = Date.now();
 let reported = false, dropTimer = 0, column = W / 2, buys = 0, maxBalls = 0;
@@ -18,14 +18,18 @@ for (let step = 0, end = (minutes * 60) / DT; step < end; step++) {
   // Bot: holds the button at one column, moving to a new column every 20 s, buys the cheapest upgrade.
   if (step % (20 / DT) === 0) column = 60 + g.rand() * (W - 120);
   dropTimer += DT * HOLD_RATE;
-  while (dropTimer >= 1) { dropTimer--; g.drop(column + (g.rand() - 0.5) * 30); }
+  while (dropTimer >= 1) { dropTimer--; g.drop(column + (g.rand() - 0.5) * 30, 'ball'); }
+  // weapons: fire the laser when ready, a bomb every second and a drill every 2 s while coins allow
+  if (g.laserCharge >= 1) g.drop(column, 'laser');
+  if (step % 60 === 0 && g.eco.coins > 150) g.drop(column + (g.rand() - 0.5) * 60, 'bomb');
+  if (step % 120 === 0 && g.eco.coins > 250) g.drop(column + (g.rand() - 0.5) * 60, 'drill');
   if (step % 30 === 0) {
     const options = UPGRADES.filter((u) => g.eco.canBuy(u)).sort((a, b) => g.eco.cost(a) - g.eco.cost(b));
     if (options.length) { g.eco.buy(options[0].id); buys++; }
   }
   g.step(DT);
   if (g.wonAt && !reported) { reported = true; console.log(`*** reached the center of the Earth at ${(g.wonAt / 60).toFixed(1)} min`); }
-  g.field.clearEvents(); g.balls.hitN = 0;
+  g.field.clearEvents(); g.balls.hitN = 0; g.balls.critN = 0; g.balls.sparkN = 0; g.notices.length = 0;
   maxBalls = Math.max(maxBalls, g.balls.n);
   if ((step + 1) % (60 / DT) === 0) {
     const L = g.eco.level;

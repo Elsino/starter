@@ -1,6 +1,11 @@
-// All balls in flat typed arrays (no object per ball) for speed.
-import { GRAVITY, MAX_SPEED, MIN_KICK, MAX_BALLS, MAX_AGE, PLOW_DRAG } from '../config.js';
+// Everything that flies: balls, bombs, drills and bomblets, in flat typed arrays (no object per ball).
+import { GRAVITY, MAX_SPEED, MIN_KICK, MAX_BALLS, MAX_AGE, PLOW_DRAG, BSHIFT, BLOCK } from '../config.js';
 import { HARDNESS } from './materials.js';
+
+export const BALL = 0, BOMB = 1, DRILL = 2, BOMBLET = 3;
+
+// scratch: the blocks one ball touches in one sub-step, and how many of their pixels
+const tbx = new Int32Array(64), tby = new Int32Array(64);
 
 export class Balls {
   constructor() {
@@ -9,18 +14,28 @@ export class Balls {
     this.px = new Float32Array(n); this.py = new Float32Array(n);
     this.vx = new Float32Array(n); this.vy = new Float32Array(n);
     this.r = new Float32Array(n); this.energy = new Float32Array(n);
-    this.dmg = new Uint8Array(n); this.age = new Float32Array(n);
+    this.dmg = new Float32Array(n); this.age = new Float32Array(n);
     this.rest = new Float32Array(n);
+    this.kind = new Uint8Array(n);
+    this.cool = new Float32Array(n);  // drills: time until the next turn of the bit
     // impacts this frame (x, y, strength), read by effects; cleared by the renderer
     this.hitMax = 600; this.hitN = 0; this.hits = new Float32Array(this.hitMax * 3);
+    // critical hits and drill sparks this frame (x, y), read by effects
+    this.critMax = 200; this.critN = 0; this.crits = new Float32Array(this.critMax * 2);
+    this.sparkMax = 200; this.sparkN = 0; this.sparks = new Float32Array(this.sparkMax * 2);
+    this.clusters = []; // bombs that went off and split: x, y, …
   }
 
-  spawn(x, y, vx, vy, eco) {
+  spawn(x, y, vx, vy, eco, kind = BALL) {
     if (this.n >= MAX_BALLS) return false;
     const i = this.n++;
     this.px[i] = x; this.py[i] = y; this.vx[i] = vx; this.vy[i] = vy;
-    this.r[i] = eco.radius; this.energy[i] = eco.energy; this.dmg[i] = eco.damage;
-    this.rest[i] = eco.restitution; this.age[i] = 0;
+    this.kind[i] = kind; this.age[i] = 0; this.cool[i] = 0;
+    this.rest[i] = eco.restitution;
+    if (kind === BALL) { this.r[i] = eco.radius; this.energy[i] = eco.energy; this.dmg[i] = eco.damage; }
+    else if (kind === BOMB) { this.r[i] = 5.5; this.energy[i] = 1; this.dmg[i] = eco.damage * eco.bombPower; }
+    else if (kind === BOMBLET) { this.r[i] = 3.5; this.energy[i] = 1; this.dmg[i] = eco.damage * eco.bombPower * 0.6; }
+    else { this.r[i] = 6; this.energy[i] = eco.drillFuel; this.dmg[i] = eco.damage * eco.drillPower; }
     return true;
   }
 
@@ -28,16 +43,28 @@ export class Balls {
     const j = --this.n; // swap the last ball into this slot
     this.px[i] = this.px[j]; this.py[i] = this.py[j]; this.vx[i] = this.vx[j]; this.vy[i] = this.vy[j];
     this.r[i] = this.r[j]; this.energy[i] = this.energy[j]; this.dmg[i] = this.dmg[j];
-    this.age[i] = this.age[j]; this.rest[i] = this.rest[j];
+    this.age[i] = this.age[j]; this.rest[i] = this.rest[j]; this.kind[i] = this.kind[j]; this.cool[i] = this.cool[j];
+  }
+
+  /** Damage for one hit, with the frenzy multiplier and a chance of a critical hit. */
+  hitPower(i, x, y, eco, rand) {
+    let d = this.dmg[i] * eco.mul;
+    if (eco.crit > 0 && rand() < eco.crit) {
+      d *= 3;
+      if (this.critN < this.critMax) { const c = this.critN++ * 2; this.crits[c] = x; this.crits[c + 1] = y; }
+    }
+    return Math.max(1, Math.round(d));
   }
 
   step(dt, field, eco, rand) {
-    const g = GRAVITY * dt, value = eco.value;
+    const g = GRAVITY * dt;
     let earned = 0;
     for (let i = 0; i < this.n; i++) {
+      const kind = this.kind[i];
       let px = this.px[i], py = this.py[i], vx = this.vx[i], vy = this.vy[i] + g;
-      const R = this.r[i], R2 = R * R, dmg = this.dmg[i];
+      const R = this.r[i], R2 = R * R;
       let energy = this.energy[i];
+      if (kind === DRILL) { vx = 0; this.cool[i] -= dt; }
       let sp = Math.hypot(vx, vy);
       if (sp > MAX_SPEED) { vx *= MAX_SPEED / sp; vy *= MAX_SPEED / sp; sp = MAX_SPEED; }
       // Sub-steps no longer than 3/4 of the radius: the ball can never skip a pixel.
@@ -45,7 +72,7 @@ export class Balls {
       const sx = (vx * dt) / steps, sy = (vy * dt) / steps;
       for (let s = 0; s < steps; s++) {
         const nx = px + sx, ny = py + sy;
-        let ax = 0, ay = 0, solid = 0, held = 0;
+        let ax = 0, ay = 0, solid = 0, held = 0, nb = 0, hard = 0;
         const x0 = Math.floor(nx - R), x1 = Math.floor(nx + R);
         const y0 = Math.floor(ny - R), y1 = Math.floor(ny + R);
         for (let y = y0; y <= y1; y++) {
@@ -56,14 +83,47 @@ export class Balls {
             const id = field.get(x, y);
             if (id === 0) continue;
             solid++; ax -= dx; ay -= dy;
-            energy -= HARDNESS[id];
-            const broke = field.damage(x, y, dmg);
-            if (broke) earned += value[broke]; else held++;
+            const bx = x >> BSHIFT, by = y >> BSHIFT;
+            let k = 0;
+            while (k < nb && (tbx[k] !== bx || tby[k] !== by)) k++;
+            if (k === nb && nb < 64) { tbx[nb] = bx; tby[nb] = by; nb++; hard += HARDNESS[id]; }
           }
         }
         if (solid === 0) { px = nx; py = ny; continue; }
-        field.bruise(nx, ny, R + 4.5, 30);
-        // Plowing: everything we touched broke, so push on into the hole, slowed by drag.
+
+        // bombs go off on the first touch
+        if (kind === BOMB || kind === BOMBLET) {
+          const r = kind === BOMB ? eco.bombRadius : eco.bombRadius * 0.6;
+          field.blasts.push(nx, ny, r, this.dmg[i] * eco.mul);
+          if (kind === BOMB && eco.cluster > 0) this.clusters.push(nx, ny - 4);
+          energy = 0;
+          break;
+        }
+
+        // drills grind: one turn of the bit at a time, and they never bounce
+        if (kind === DRILL) {
+          if (this.cool[i] > 0) { vy = 0; break; }
+          this.cool[i] = 1 / eco.drillRate;
+          for (let k = 0; k < nb; k++) {
+            const hx = (tbx[k] + 0.5) * BLOCK, hy = (tby[k] + 0.5) * BLOCK;
+            const broke = field.hitBlock(tbx[k], tby[k], this.hitPower(i, hx, hy, eco, rand));
+            if (broke) earned += eco.blockValue(broke, hy); else held++;
+          }
+          energy -= 1;
+          if (this.sparkN < this.sparkMax) { const c = this.sparkN++ * 2; this.sparks[c] = nx; this.sparks[c + 1] = ny + R; }
+          if (held === 0) { px = nx; py = ny; vy *= 0.8; continue; }
+          vy = 0;
+          break;
+        }
+
+        // balls: each touched block takes one hit
+        energy -= hard;
+        for (let k = 0; k < nb; k++) {
+          const hx = (tbx[k] + 0.5) * BLOCK, hy = (tby[k] + 0.5) * BLOCK;
+          const broke = field.hitBlock(tbx[k], tby[k], this.hitPower(i, hx, hy, eco, rand));
+          if (broke) earned += eco.blockValue(broke, hy); else held++;
+        }
+        // Plowing: every block we touched broke, so push on into the hole, slowed by drag.
         if (held === 0 && energy > 0) {
           px = nx; py = ny; vx *= PLOW_DRAG; vy *= PLOW_DRAG;
           if (this.hitN < this.hitMax && s === 0) {
@@ -92,7 +152,7 @@ export class Balls {
       this.px[i] = px; this.py[i] = py; this.vx[i] = vx; this.vy[i] = vy;
       this.energy[i] = energy;
       this.age[i] += dt;
-      if (energy <= 0 || this.age[i] > MAX_AGE) { this.kill(i); i--; }
+      if (energy <= 0 || this.age[i] > MAX_AGE || py > 5100) { this.kill(i); i--; }
     }
     if (earned) eco.earn(earned);
   }

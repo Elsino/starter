@@ -1,6 +1,6 @@
 // HTML interface over the canvas: top bar, upgrade shop, minimap.
-import { W, H, CX, DROP_COST } from '../config.js';
-import { UPGRADES } from '../core/economy.js';
+import { W, H, CX, DROP_COST, BW, BH } from '../config.js';
+import { UPGRADES, GROUPS, WEAPONS, BOMB_COST, DRILL_COST } from '../core/economy.js';
 import { COLOR, LAYERS, layerAt, AIR, kmAt, EARTH_KM, CENTER_Y } from '../core/materials.js';
 import { fmt, fmtWhole, fmtKm } from './format.js';
 
@@ -16,25 +16,61 @@ const ICONS = {
   bounce: '<path d="M2 20h20"/><path d="M3 6c2 0 3 14 5 14s3-9 5-9 3 9 5 9"/><circle cx="20" cy="15" r="2.4"/>',
   auto: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10l2.1 2.1M4.9 19.1L7 17m10-10l2.1-2.1"/>',
   oreluck: '<path d="M6 3h12l4 6-10 12L2 9z"/><path d="M2 9h20M9 3l3 18 3-18"/>',
+  crit: '<path d="M12 2v6m0 8v6M2 12h6m8 0h6M5 5l4 4m6 6l4 4M19 5l-4 4m-6 6l-4 4"/>',
+  bomb: '<circle cx="11" cy="14" r="7"/><path d="M15 8l3-3m0 0l1.5-1.5M18 5l2 2"/>',
+  bombRadius: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7" stroke-dasharray="3 2"/><circle cx="12" cy="12" r="10.5" stroke-dasharray="2 3"/>',
+  bombPower: '<path d="M12 2l2 5 5-2-2 5 5 2-5 2 2 5-5-2-2 5-2-5-5 2 2-5-5-2 5-2-2-5 5 2z"/>',
+  cluster: '<circle cx="12" cy="7" r="4"/><circle cx="5" cy="17" r="3"/><circle cx="12" cy="19" r="2.5"/><circle cx="19" cy="17" r="3"/>',
+  drill: '<path d="M8 3h8v5l-4 13-4-13z"/><path d="M8 8l8 3M8.8 12l6 2.4M10 16l3.6 1.4"/>',
+  drillPower: '<path d="M8 3h8v5l-4 13-4-13z"/><path d="M18 14l3-3m-3 7l4-1"/>',
+  drillLength: '<path d="M6 3h12v3H6zM8 6v15h8V6"/><path d="M10 10h4m-4 4h4m-4 4h4"/>',
+  drillSpeed: '<circle cx="12" cy="12" r="8"/><path d="M12 12l4-4M12 4v2m8 6h-2M6 12H4"/>',
+  laser: '<path d="M10 2h4v4h-4zM12 6v16M8 22h8"/><path d="M7 10l-3 2m13-2l3 2" opacity=".6"/>',
+  laserPower: '<path d="M12 2v20"/><path d="M8 7l4-5 4 5M5 14h14"/>',
+  laserTime: '<circle cx="12" cy="13" r="8"/><path d="M12 13V9m-3-7h6"/>',
+  laserCharge: '<path d="M7 7h10v14H7zM10 4h4v3"/><path d="M13 10l-3 5h4l-3 4"/>',
+  laserWidth: '<path d="M7 2v20M12 2v20M17 2v20"/>',
+  prospector: '<path d="M4 20l9-9m-1-6l7 7-3 1-5-5z"/><path d="M14 3l7 7"/>',
+  treasure: '<path d="M3 10h18v10H3zM3 10l2-5h14l2 5"/><path d="M10 13h4v3h-4z"/>',
+  frenzy: '<path d="M12 2l5 7-5 13-5-13z"/><path d="M7 9h10"/>',
 };
+// weapon bar icons (also used in help)
+export const WEAPON_ICONS = {
+  ball: '<circle cx="12" cy="12" r="7"/><path d="M8 9.5a4 4 0 0 1 3-2.5" opacity=".7"/>',
+  bomb: ICONS.bomb, drill: ICONS.drill, laser: ICONS.laser,
+};
+const WEAPON_NAMES = { ball: 'Balls', bomb: 'Bomb', drill: 'Drill', laser: 'Laser' };
 const icon = (id) => `<svg class="up-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${ICONS[id] || ''}</svg>`;
 
 export class Hud {
-  constructor(game, view, onBuy) {
+  constructor(game, view, onBuy, onWeapon) {
     this.game = game; this.view = view;
     this.el = {
       coins: $('coins'), mined: $('mined'), minedPct: $('minedPct'), depthBar: $('depthBar'), toCenter: $('toCenter'),
       depth: $('depth'), layer: $('layer'), balls: $('balls'), hint: $('hint'), toast: $('toast'),
+      frenzyChip: $('frenzyChip'), frenzy: $('frenzy'), frenzyFx: $('frenzyFx'), comboChip: $('comboChip'), combo: $('combo'),
     };
-    // shop buttons, rendered once and updated in place
-    $('shop').innerHTML = UPGRADES.map((u) => `
-      <button class="up" id="up-${u.id}" type="button">
-        ${icon(u.id)}
-        <span class="up-name">${u.name}<em id="lv-${u.id}"></em></span>
-        <span class="up-desc" id="ds-${u.id}"></span>
-        <span class="up-cost" id="co-${u.id}"></span>
-      </button>`).join('');
+    // shop: one section per weapon, buttons rendered once and updated in place
+    $('shop').innerHTML = GROUPS.map((gr) => `
+      <section class="grp" id="grp-${gr.id}">
+        <h3>${gr.name}</h3><p>${gr.desc}</p>
+        ${UPGRADES.filter((u) => u.group === gr.id).map((u) => `
+        <button class="up${u.max === 1 ? ' unlock' : ''}" id="up-${u.id}" type="button">
+          ${icon(u.id)}
+          <span class="up-name">${u.name}<em id="lv-${u.id}"></em></span>
+          <span class="up-desc" id="ds-${u.id}"></span>
+          <span class="up-cost" id="co-${u.id}"></span>
+        </button>`).join('')}
+      </section>`).join('');
     for (const u of UPGRADES) $('up-' + u.id).addEventListener('click', () => onBuy(u.id));
+
+    // weapon bar
+    $('weapons').innerHTML = WEAPONS.map((w, i) => `
+      <button class="wpn" id="wp-${w}" type="button" role="radio" aria-checked="false" title="${WEAPON_NAMES[w]} (${i + 1})">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${WEAPON_ICONS[w]}</svg>
+        <span class="wn">${WEAPON_NAMES[w]}</span><span class="wc" id="wc-${w}"></span><kbd>${i + 1}</kbd>
+      </button>`).join('');
+    for (const w of WEAPONS) $('wp-' + w).addEventListener('click', () => onWeapon(w));
 
     // minimap: 1 minimap pixel = 20×20 field pixels
     this.mm = $('minimap');
@@ -158,7 +194,7 @@ export class Hud {
     const g = this.game, eco = g.eco, f = g.field;
     this.el.coins.textContent = fmt(eco.coins);
     this.el.mined.textContent = fmt(f.mined);
-    const pct = (f.mined / (W * H)) * 100;
+    const pct = (f.mined / (BW * BH)) * 100;
     this.el.minedPct.textContent = pct < 10 ? pct.toFixed(2) + '%' : pct.toFixed(1) + '%';
     const km = g.wonAt ? EARTH_KM : Math.max(0, kmAt(f.deepest));
     this.el.depth.textContent = fmtKm(km);
@@ -171,17 +207,39 @@ export class Hud {
       this.toast(`Into the ${layer.name.toLowerCase()}`, `${fmtWhole(layer.km)} km below sea level`);
     }
     this.el.balls.textContent = `${g.balls.n} / ${eco.capacity}`;
+    // weapons
+    for (const w of WEAPONS) {
+      const b = $('wp-' + w), has = eco.has(w), sel = g.weapon === w;
+      b.classList.toggle('sel', sel); b.setAttribute('aria-checked', sel);
+      b.classList.toggle('locked', !has);
+      let txt, ready = true;
+      if (!has) txt = 'Locked';
+      else if (w === 'laser') { ready = g.laserCharge >= 1; txt = g.lasers.length ? 'Firing' : ready ? 'Ready' : Math.round(g.laserCharge * 100) + '%'; }
+      else { const c = w === 'ball' ? DROP_COST : w === 'bomb' ? BOMB_COST : DRILL_COST; ready = eco.coins >= c; txt = `${c} coins`; }
+      b.classList.toggle('wait', has && !ready);
+      b.style.setProperty('--charge', w === 'laser' && has ? g.laserCharge : 1);
+      $('wc-' + w).textContent = txt;
+    }
+    // frenzy and combo
+    const fr = g.frenzy > 0;
+    this.el.frenzyChip.hidden = !fr; this.el.frenzyFx.hidden = !fr;
+    if (fr) this.el.frenzy.textContent = `×2 · ${Math.ceil(g.frenzy)} s`;
+    this.el.comboChip.hidden = g.combo < 10;
+    if (g.combo >= 10) this.el.combo.textContent = fmtWhole(g.combo);
     let hint = '';
     if (eco.coins < DROP_COST) hint = g.freeIn > 0 ? `Out of coins: free ball in ${g.freeIn.toFixed(1)} s` : 'Out of coins: one free ball ready';
     else if (g.balls.n >= eco.capacity) hint = 'All balls in flight. Upgrade capacity to drop more';
     this.el.hint.textContent = hint;
     this.el.hint.hidden = !hint;
     for (const u of UPGRADES) {
-      const lv = eco.level[u.id], maxed = lv >= u.max;
-      $('lv-' + u.id).textContent = ` ${lv}`;
-      $('ds-' + u.id).textContent = u.desc(lv);
-      $('co-' + u.id).textContent = maxed ? 'MAX' : fmt(eco.cost(u));
-      $('up-' + u.id).disabled = maxed || !eco.canBuy(u);
+      const lv = eco.level[u.id], maxed = lv >= u.max, locked = eco.locked(u);
+      $('lv-' + u.id).textContent = u.max === 1 ? '' : ` ${lv}`;
+      $('ds-' + u.id).textContent = locked ? 'Unlock first' : u.desc(lv);
+      $('co-' + u.id).textContent = maxed ? (u.max === 1 ? 'Owned' : 'MAX') : fmt(eco.cost(u));
+      const b = $('up-' + u.id);
+      b.disabled = maxed || !eco.canBuy(u);
+      b.classList.toggle('locked', locked);
+      b.classList.toggle('owned', u.max === 1 && maxed);
     }
   }
 }

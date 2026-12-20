@@ -1,8 +1,8 @@
-// Seeded terrain: wavy layers, harder pockets, caves and ore veins.
-import { W, H, CS, CX } from '../config.js';
+// Seeded terrain made of 16×16 blocks: wavy layers, harder pockets, caves, ore veins and TNT.
+import { W, H, CS, CX, BLOCK, BSHIFT, BPC } from '../config.js';
 import { makeNoise2D } from './noise.js';
 import {
-  AIR, GRASS, TOPSOIL, CLAY, STONE, DEEP, MAGMA, COPPER, SILVER, GOLD, TNT, CORE, BEDROCK, HP,
+  AIR, GRASS, TOPSOIL, CLAY, STONE, DEEP, MAGMA, COPPER, SILVER, GOLD, DIAMOND, TNT, CHEST, CRYSTAL, CORE, BEDROCK, blockHp,
 } from './materials.js';
 
 const LAYER_MATS = [TOPSOIL, CLAY, STONE, DEEP, MAGMA];
@@ -21,10 +21,13 @@ export class Generator {
     this.col = new Float32Array(6); // scratch: surface + 4 boundaries + bedrock floor
   }
 
-  /** Fills this.col with the surface and layer boundaries for column x. */
+  /** Fills this.col with the surface and layer boundaries for the block column holding x.
+   *  The surface is snapped to whole blocks, so it steps like the blocks do. */
   column(x) {
+    x = (Math.max(0, Math.min(W - 1, x)) >> BSHIFT) * BLOCK + BLOCK / 2;
     const c = this.col, s = this.nSurface, l = this.nLayer;
-    c[0] = 150 + 34 * s(x * 0.003, 0.5) + 9 * s(x * 0.025, 3.1);
+    const raw = 150 + 34 * s(x * 0.003, 0.5) + 9 * s(x * 0.025, 3.1);
+    c[0] = Math.ceil((raw - BLOCK / 2) / BLOCK) * BLOCK;   // top of the first solid block
     c[1] = 600 + 70 * l(x * 0.002, 11.3) + 14 * l(x * 0.02, 1.7);
     c[2] = 1800 + 90 * l(x * 0.002, 21.9) + 16 * l(x * 0.02, 8.2);
     c[3] = 3200 + 100 * l(x * 0.002, 37.4) + 18 * l(x * 0.02, 4.4);
@@ -33,54 +36,68 @@ export class Generator {
     return c;
   }
 
-  /** Builds one chunk. Pixels outside the field are air (and never collide). */
+  /** Material of the block whose center is (x, y); c is this.column(x). */
+  blockAt(x, y, c) {
+    const surface = c[0], floor = c[5];
+    if (y < surface) return AIR;
+    if (x < BLOCK || x >= W - BLOCK) return BEDROCK;   // one block of bedrock at each side
+    if (y >= floor) return CORE;
+    let layer = 0;
+    while (layer < 4 && y >= c[layer + 1]) layer++;
+    let id = y < surface + BLOCK ? GRASS : LAYER_MATS[layer];
+    const depth01 = y / H;
+    // harder pockets of the next layer down
+    if (layer < 4 && this.nPocket(x * 0.012, y * 0.012) > 0.68) id = LAYER_MATS[layer + 1];
+    // caves: stretched sideways, bigger deeper down, none right under the grass
+    if (y > surface + 40) {
+      const n = this.nCave(x * 0.0045, y * 0.009) * 0.75 + this.nCave2(x * 0.02, y * 0.02) * 0.25;
+      if (n > 0.62 - depth01 * 0.12) id = AIR;
+    }
+    // ore veins: bands where |noise| is near zero, inside "ore fields" that get more common deeper down
+    if (id !== AIR && y > surface + 20 && this.nPocket(x * 0.0025 + 50, y * 0.0025 + 50) > 0.45 - depth01 * 0.15) {
+      const v = this.nOre(x * 0.009, y * 0.009), wv = 0.045 + depth01 * 0.03;
+      if (v > -wv && v < wv) {
+        const k = this.nOreKind(x * 0.004, y * 0.004) + depth01 * 1.6 - 0.4;
+        id = k < 0.15 ? COPPER : k < 0.75 ? SILVER : k < 1.35 ? GOLD : DIAMOND;
+      }
+    }
+    // TNT blocks: from the clay down, scattered inside sparse "blast zones"
+    if (id !== AIR && id !== BEDROCK && id !== CORE && y > 700 && this.nTnt(x * 0.004 + 40, y * 0.004) > 0.4 && this.hash(x, y, 1) < 0.03) id = TNT;
+    // rare finds, placed by a hash of the block so they are scattered evenly:
+    // treasure chests pay out coins, power crystals start a damage frenzy
+    if (id !== AIR && id !== BEDROCK && id !== CORE && y > surface + 60) {
+      const h = this.hash(x, y, 2);
+      if (h < 0.0025) id = CHEST;
+      else if (h < 0.0037 && y > 500) id = CRYSTAL;
+    }
+    return id;
+  }
+
+  /** 0..1 from the block holding (x, y), the seed and a salt (so each kind of find gets its own pattern). */
+  hash(x, y, salt) {
+    let h = Math.imul(Math.floor(x / BLOCK), 0x27d4eb2d) ^ Math.imul(Math.floor(y / BLOCK), 0x165667b1) ^ Math.imul(this.seed + salt * 0x9e3779b1, 0x85ebca6b);
+    h = Math.imul(h ^ (h >>> 16), 0x45d9f3b); h = Math.imul(h ^ (h >>> 16), 0x45d9f3b); h ^= h >>> 16;
+    return (h >>> 0) / 4294967296;
+  }
+
+  /** Builds one chunk: a material for each block, copied into its 16×16 pixels. */
   generateChunk(ci) {
     const cx = ci % CX, cy = (ci / CX) | 0;
     const mat = new Uint8Array(CS * CS);
-    const hp = new Uint8Array(CS * CS);
+    const hp = new Uint16Array(BPC * BPC);
     const x0 = cx * CS, y0 = cy * CS;
-    const cave = this.nCave, cave2 = this.nCave2, ore = this.nOre, oreKind = this.nOreKind, pocket = this.nPocket, tnt = this.nTnt;
-    for (let lx = 0; lx < CS; lx++) {
-      const x = x0 + lx;
+    for (let bx = 0; bx < BPC; bx++) {
+      const x = x0 + bx * BLOCK;
       if (x >= W) break;
-      const c = this.column(x);
-      const surface = c[0], floor = c[5];
-      const wall = x < 3 || x >= W - 3;
-      for (let ly = 0; ly < CS; ly++) {
-        const y = y0 + ly;
+      const c = this.column(x), xc = x + BLOCK / 2;
+      for (let by = 0; by < BPC; by++) {
+        const y = y0 + by * BLOCK;
         if (y >= H) break;
-        let id;
-        if (y < surface) id = AIR;
-        else if (wall) id = BEDROCK;
-        else if (y >= floor) id = CORE;
-        else {
-          let layer = 0;
-          // (everything below is the rock above the core)
-          while (layer < 4 && y >= c[layer + 1]) layer++;
-          id = y < surface + 5 ? GRASS : LAYER_MATS[layer];
-          const depth01 = y / H;
-          // harder pockets of the next layer down
-          if (layer < 4 && pocket(x * 0.012, y * 0.012) > 0.68) id = LAYER_MATS[layer + 1];
-          // caves: stretched sideways, bigger deeper down, none right under the grass
-          if (y > surface + 40) {
-            const n = cave(x * 0.0045, y * 0.009) * 0.75 + cave2(x * 0.02, y * 0.02) * 0.25;
-            if (n > 0.62 - depth01 * 0.12) id = AIR;
-          }
-          // ore veins: thin bands where |noise| is near zero
-          // (only inside "ore fields", which get more common deeper down)
-          if (id !== AIR && y > surface + 20 && pocket(x * 0.0025 + 50, y * 0.0025 + 50) > 0.45 - depth01 * 0.15) {
-            const v = ore(x * 0.009, y * 0.009);
-            if (v > -0.03 - depth01 * 0.02 && v < 0.03 + depth01 * 0.02) {
-              const k = oreKind(x * 0.004, y * 0.004) + depth01 * 1.6 - 0.4;
-              id = k < 0.15 ? COPPER : k < 0.75 ? SILVER : GOLD;
-            }
-          }
-        }
-        // TNT pockets: small red blobs from the clay down, inside sparse "blast zones"
-        if (id !== AIR && id !== BEDROCK && id !== CORE && y > 700 && tnt(x * 0.06, y * 0.06) > 0.86 && tnt(x * 0.004 + 40, y * 0.004) > 0.4) id = TNT;
-        const li = (ly << 8) | lx;
-        mat[li] = id;
-        hp[li] = HP[id];
+        const id = this.blockAt(xc, y + BLOCK / 2, c);
+        hp[by * BPC + bx] = id === AIR ? 0 : blockHp(id, y + BLOCK / 2);
+        if (id === AIR) continue;
+        const lx = bx * BLOCK;
+        for (let ly = by * BLOCK, end = Math.min(ly + BLOCK, H - y0); ly < end; ly++) mat.fill(id, (ly << 8) | lx, ((ly << 8) | lx) + BLOCK);
       }
     }
     return { mat, hp };

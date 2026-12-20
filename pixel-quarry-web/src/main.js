@@ -3,10 +3,12 @@ import { DT, W, H } from './config.js';
 import { Game } from './core/game.js';
 import { View, MAX_ZOOM } from './render/view.js';
 import { Hud } from './ui/hud.js';
-import { startAudio, frameSounds, buySound, boomSound, clickSound, setMuted, isMuted, suspendAudio, setMusicDepth, outputLevel } from './audio/sfx.js';
+import { startAudio, frameSounds, buySound, boomSound, clickSound, setMuted, isMuted, suspendAudio, setMusicDepth, outputLevel,
+  critSound, drillSound, bombDropSound, chestSound, crystalSound, comboSound, setLaserHum, laserWobble } from './audio/sfx.js';
 import { loadSettings, saveSettings, applyAudio, SettingsUI } from './ui/settings.js';
 import { saveGame, loadGame, deleteSave, within } from './save/save.js';
-import { isOre, GOLD } from './core/materials.js';
+import { isOre, GOLD, DIAMOND } from './core/materials.js';
+import { UPGRADES } from './core/economy.js';
 import { fmt } from './ui/format.js';
 import { Popups } from './ui/popups.js';
 
@@ -24,7 +26,28 @@ async function start(hotData = {}) {
   applyAudio(settings);
   const view = new View(canvas, game);
   window.pq = { game, view }; // handy in the browser console: pq.game.eco.coins = 1e6
-  const hud = new Hud(game, view, (id) => { if (game.eco.buy(id)) buySound(); });
+  const WEAPON_NAMES = { ball: 'Balls', bomb: 'Bombs', drill: 'Drills', laser: 'The laser' };
+  const selectWeapon = (w) => {
+    if (!game.eco.has(w)) {
+      const u = UPGRADES.find((x) => x.id === w);
+      hud.toast(`${WEAPON_NAMES[w]}: locked`, `Unlock in the Upgrades panel for ${fmt(game.eco.cost(u))} coins`, 3);
+      document.getElementById('panel').classList.add('open');
+      return;
+    }
+    game.weapon = w; clickSound();
+  };
+  const hud = new Hud(game, view, (id) => {
+    if (!game.eco.buy(id)) return;
+    buySound();
+    // a new weapon is picked right away
+    if (['bomb', 'drill', 'laser'].includes(id)) { game.weapon = id; hud.toast(`${WEAPON_NAMES[id]} unlocked`, 'Selected. Tap the ground to use it; switch with the weapon bar or keys 1–4', 4); }
+  }, selectWeapon);
+  /** Uses the selected weapon at screen x, with its sound. */
+  const useWeapon = (sx) => {
+    const n = game.drop(view.toField(sx, 0)[0]);
+    if (n && game.weapon === 'bomb') bombDropSound();
+    return n;
+  };
 
   const fit = () => {
     const r = stage.getBoundingClientRect();
@@ -96,7 +119,7 @@ async function start(hotData = {}) {
     if (e.pointerType === 'mouse' && (e.button !== 0 || keys.has('Space'))) { pan = { x, y, camX: view.camX, camY: view.camY }; return; }
     // every press drops a ball right away (a quick tap can end before the next frame),
     // even a second finger: fast taps with two thumbs often overlap
-    if (running) game.drop(view.toField(x, y)[0]);
+    if (running) useWeapon(x);
     if (pointers.size >= 2) { // two fingers down: stop the hold-to-drop stream; moving them pans and zooms
       dropping = null;
       const [a, b] = [...pointers.values()];
@@ -147,6 +170,8 @@ async function start(hotData = {}) {
     if (e.code === 'Minus' || e.code === 'NumpadSubtract') view.setZoom(view.zoom / 1.25);
     if (e.code === 'KeyF') { view.zoom = view.fitWidth(); view.clampCamera(); }
     if (e.code === 'KeyM') toggleMute();
+    const wk = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
+    if (wk >= 0) selectWeapon(['ball', 'bomb', 'drill', 'laser'][wk]);
     if (e.code === 'Escape' && started) { if (!help.hidden) closeHelp(); else if (overlay.hidden) openMenu(); else resume(); }
     if (e.code === 'Digit0') { view.camY = 0; view.clampCamera(); }
   });
@@ -211,7 +236,7 @@ async function start(hotData = {}) {
   // ── main loop ──────────────────────────────────────────────────────────
   let running = false, acc = 0, last = performance.now();
   const popups = new Popups(document.getElementById('stage'));
-  let popWait = 0;
+  let popWait = 0, drillWait = 0;
   const onScreen = (x, y) => {
     const sx = (x - view.camX) * view.zoom + view.w / 2, sy = (y - view.camY) * view.zoom + view.h / 2;
     return sx > 80 && sx < view.w - 10 && sy > 90 && sy < view.h - 10 ? [sx, sy] : null;
@@ -223,7 +248,7 @@ async function start(hotData = {}) {
     const [x0] = view.toField(90, 0), [x1] = view.toField(view.w - 10, 0);
     const lo = Math.max(10, x0), hi = Math.min(W - 10, x1);
     const room = game.eco.capacity - game.balls.n;
-    for (let k = 0; k < room; k++) if (!game.drop(lo + (hi - lo) * ((k + 0.5) / room) + (Math.random() - 0.5) * 6)) break;
+    for (let k = 0; k < room; k++) if (!game.drop(lo + (hi - lo) * ((k + 0.5) / room) + (Math.random() - 0.5) * 6, 'ball')) break;
   });
 
   // ── main menu, pause, settings, help ───────────────────────────────────
@@ -291,7 +316,7 @@ async function start(hotData = {}) {
     if (running) {
       if (dropping) {
         if (performance.now() - (dropping.t || 0) > 220) dropAcc += frame * settings.holdRate;
-        while (dropAcc >= 1) { dropAcc--; game.drop(view.toField(dropping.x, dropping.y)[0]); }
+        while (dropAcc >= 1) { dropAcc--; useWeapon(dropping.x); }
       }
       acc += frame;
       while (acc >= DT) { game.step(DT); acc -= DT; }
@@ -302,8 +327,34 @@ async function start(hotData = {}) {
     const f = game.field;
     let ore = 0;
     for (let e = 0; e < f.eventCount; e++) { const id = f.events[e * 3 + 2]; if (isOre(id) && id > ore) ore = id; }
-    if (running) frameSounds(f.eventCount, ore);
-    if (ore === GOLD) view.shake = Math.max(view.shake, 0.4);
+    const b = game.balls;
+    if (running) {
+      frameSounds(f.eventCount, ore, b.hitN);
+      if (b.critN) critSound();
+      if (b.sparkN && (drillWait -= frame) <= 0) { drillSound(); drillWait = 0.09; }
+      setLaserHum(game.lasers.length > 0);
+      if (game.lasers.length) laserWobble();
+    } else setLaserHum(false);
+    if ((ore === GOLD || ore === DIAMOND) && view.shakeOn) view.shake = Math.max(view.shake, 0.4);
+    // chests, crystals and combos
+    for (const n of game.notices) {
+      if (!running) break;
+      const p = onScreen(n.x, n.y);
+      if (n.type === 'chest') {
+        chestSound();
+        if (p && settings.popups) popups.spawn(p[0], p[1], `Treasure! +${fmt(Math.round(n.amount))}`, 'chest');
+        if (view.particles) view.burst(n.x, n.y, [1.0, 0.82, 0.3], 26);
+      } else if (n.type === 'crystal') {
+        crystalSound();
+        if (p && settings.popups) popups.spawn(p[0], p[1], 'FRENZY ×2!', 'crystal');
+        if (view.particles) view.burst(n.x, n.y, [0.8, 0.5, 1.0], 34);
+        if (view.shakeOn) view.shake = Math.max(view.shake, 0.6);
+      } else if (n.type === 'combo') {
+        comboSound(Math.log2(n.amount / 50) | 0);
+        if (p && settings.popups) popups.spawn(p[0], Math.max(120, p[1] - 30), `Combo ${fmt(n.amount)}! +${fmt(Math.round(n.bonus))}`, 'combo');
+      }
+    }
+    game.notices.length = 0;
     if (running && f.blastLog.length) boomSound(f.blastLog.length / 3);
 
     // floating coin numbers for ore, BOOM for TNT
@@ -314,7 +365,7 @@ async function start(hotData = {}) {
         if (!isOre(id)) continue;
         const p = onScreen(f.events[e * 3], f.events[e * 3 + 1]);
         if (!p) continue;
-        const v = game.eco.value[id];
+        const v = game.eco.blockValue(id, f.events[e * 3 + 1]);
         popups.spawn(p[0], p[1], '+' + (v >= 10 ? fmt(Math.round(v)) : v.toFixed(1)), 'ore' + id);
         popWait = 0.09;
         break;

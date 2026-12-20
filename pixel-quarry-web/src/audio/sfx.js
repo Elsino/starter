@@ -74,15 +74,70 @@ function blip(ch, freq, dur, type, v, slide = 0.6) {
   o.connect(g).connect(bus[ch]); o.start(t); o.stop(t + dur + 0.02);
 }
 
-/** Called once per frame with how many pixels broke and whether ore was among them. */
-export function frameSounds(broken, oreKind) {
-  budget = 4;
-  // ball impact / digging thud
-  if (broken > 0) blip('dig', 140 + Math.random() * 60 + Math.min(broken, 200), 0.05, 'triangle', 1.5 * Math.min(0.5, 0.08 + broken * 0.004));
+/** Called once per frame: blocks broken, the best ore among them, and ball hits. */
+export function frameSounds(broken, oreKind, hits = 0) {
+  budget = 5;
+  // a knock for balls hitting rock, a crunch for blocks breaking
+  if (hits > 0) blip('dig', 200 + Math.random() * 90, 0.04, 'triangle', 1.5 * Math.min(0.32, 0.08 + hits * 0.01));
+  if (broken > 0) crunch('dig', Math.min(0.9, 0.3 + broken * 0.04), 700 + Math.random() * 500);
   if (oreKind === 10) blip('ore', 660 + Math.random() * 40, 0.12, 'sine', 0.25, 0.98);
   if (oreKind === 11) blip('ore', 990 + Math.random() * 40, 0.14, 'sine', 0.25, 0.98);
   if (oreKind === 12) { blip('ore', 1320, 0.18, 'sine', 0.3, 0.98); blip('ore', 1760, 0.22, 'sine', 0.2, 0.98); }
+  if (oreKind === 13) { blip('ore', 2093, 0.25, 'sine', 0.28, 1.02); blip('ore', 2637, 0.3, 'sine', 0.2, 1.02); }
 }
+
+let noiseBuf = null;
+/** A short filtered noise burst: rock cracking apart. */
+function crunch(ch, v, freq) {
+  if (!bus || budget <= 0) return;
+  budget--;
+  const t = ctx.currentTime, len = 0.12;
+  if (!noiseBuf) {
+    noiseBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.3), ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  src.buffer = noiseBuf; f.type = 'lowpass'; f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(freq * 0.3, t + len);
+  g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+  src.connect(f).connect(g).connect(bus[ch]); src.start(t, Math.random() * 0.15); src.stop(t + len + 0.02);
+}
+
+const later = (ms, fn) => setTimeout(() => { budget = Math.max(budget, 1); fn(); }, ms);
+export const critSound = () => { budget = 1; blip('dig', 1500 + Math.random() * 200, 0.07, 'square', 0.1, 1.5); };
+export const drillSound = () => { budget = 2; blip('boom', 70 + Math.random() * 20, 0.07, 'sawtooth', 0.12, 0.9); crunch('boom', 0.15, 2500); };
+export const bombDropSound = () => { budget = 1; blip('boom', 520, 0.18, 'sine', 0.15, 0.4); };
+export function chestSound() {
+  [1047, 1319, 1568, 2093].forEach((f, i) => later(i * 70, () => blip('ore', f, 0.22, 'triangle', 0.22, 1)));
+}
+export function crystalSound() {
+  budget = 3;
+  for (const f of [880, 1109, 1319]) blip('ore', f, 0.9, 'sine', 0.16, 1.5);
+}
+export function comboSound(step) {
+  const base = 523 * 2 ** (Math.min(step, 7) / 12 * 2);
+  [0, 4, 7, 12].forEach((n, i) => later(i * 60, () => blip('ui', base * 2 ** (n / 12), 0.12, 'square', 0.1, 1)));
+}
+
+// laser: a buzzing hum that fades in and out while a beam burns
+let hum = null;
+export function setLaserHum(on) {
+  if (!bus) return;
+  if (!hum && on) {
+    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    o1.type = 'sawtooth'; o1.frequency.value = 110; o2.type = 'square'; o2.frequency.value = 220.7;
+    f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 1.2;
+    g.gain.value = 0;
+    o1.connect(f); o2.connect(f); f.connect(g).connect(bus.boom);
+    o1.start(); o2.start();
+    hum = { g, f, on: false };
+  }
+  if (!hum || hum.on === on) return;
+  hum.on = on;
+  hum.g.gain.setTargetAtTime(on ? 0.22 : 0, ctx.currentTime, on ? 0.04 : 0.12);
+}
+export function laserWobble() { if (hum?.on) hum.f.frequency.setTargetAtTime(700 + Math.random() * 600, ctx.currentTime, 0.05); }
+
 export const buySound = () => { budget = 2; blip('ui', 520, 0.08, 'square', 0.15, 1); blip('ui', 780, 0.12, 'square', 0.12, 1); };
 export const clickSound = () => { budget = 1; blip('ui', 700, 0.045, 'triangle', 0.18, 0.8); };
 export const dropSound = () => { budget = 1; blip('dig', 300, 0.04, 'sine', 0.12); };
@@ -100,9 +155,9 @@ export function boomSound(n = 1) {
 /** A short sample of one channel, so you hear a slider's level while you set it. */
 export function preview(ch) {
   if (!bus) return;
-  if (ch === 'dig') { budget = 3; blip('dig', 190, 0.05, 'triangle', 0.6); setTimeout(() => { budget = 1; blip('dig', 230, 0.05, 'triangle', 0.5); }, 90); }
+  if (ch === 'dig') { budget = 3; blip('dig', 230, 0.05, 'triangle', 0.6); setTimeout(() => { budget = 1; crunch('dig', 0.7, 1000); }, 110); }
   else if (ch === 'ore') { budget = 2; blip('ore', 1320, 0.18, 'sine', 0.3, 0.98); blip('ore', 1760, 0.22, 'sine', 0.2, 0.98); }
-  else if (ch === 'boom') boomSound(1);
+  else if (ch === 'boom') { boomSound(1); setTimeout(() => drillSound(), 350); }
   else if (ch === 'ui') buySound();
   else if (ch === 'music') music?.phrase();
   else { budget = 3; blip('dig', 200, 0.05, 'triangle', 0.6); blip('ore', 1320, 0.18, 'sine', 0.3, 0.98); }

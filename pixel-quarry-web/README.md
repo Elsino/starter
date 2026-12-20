@@ -1,8 +1,9 @@
 # Pixel Quarry (three.js prototype)
 
-An incremental digging game: drop bouncing balls from the surface and dig through
-**10,000,000 pixels** (2000 × 5000) all the way to **the center of the Earth, 6,371 km below sea level**.
-Broken pixels earn coins; coins buy upgrades. Digging reveals a hidden picture behind the rock.
+An incremental digging game: drop bouncing balls, bombs, drills and laser beams and dig through
+a wall of **about 39,000 blocks** (125 × 313 blocks of 16 × 16 pixels) all the way to
+**the center of the Earth, 6,371 km below sea level**. Broken blocks earn coins; coins buy weapons
+and upgrades. Digging reveals a hidden picture behind the rock.
 
 ### Real depths
 The field is a slice from sea level to the Earth's center. Each game layer is mapped onto its real
@@ -25,8 +26,20 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
 ## What's in this version
 **Goal:** break through to the center of the Earth (the bottom row of the inner core).
 
-- 10M-pixel field in 160 chunks (256×256, 1 byte per pixel), generated from a seed on demand
-- Wavy layers, harder pockets, caves, copper/silver/gold veins
+- **Blocks**: the rock is a grid of 16×16-pixel blocks. A hit cracks a block a step further
+  (cracks spread from near its middle) until it bursts into chunky pieces
+- **Hits by depth**: the top rows break in one hit; health grows with depth and with the material
+  (soil, clay, mantle rock, molten iron, core iron, ores), and deeper blocks pay more
+- Wavy layers, harder pockets, caves, copper/silver/gold/diamond ore, TNT blocks
+- **Treasure chests** (coins) and **power crystals** (a frenzy of double damage); **combos** for
+  breaking many blocks quickly, with a bonus at each milestone
+- **Weapons** (pick with the weapon bar or keys 1–4), each with its own upgrades:
+  - Balls: capacity, damage, energy, multi-drop, size, bounce, critical hits, auto-dropper
+  - Bombs: explode on contact; blast radius, blast power, cluster bomblets
+  - Drills: fall straight down and grind; bit power, fuel, motor speed
+  - Laser: a beam from the sky that burns down one column and recharges; power, beam time, recharge, width
+  - Extras: ore luck, prospector, treasure hunter, crystal frenzy
+- The field is still stored as 10M bytes in 160 chunks (256×256), generated from a seed on demand
 - **Fake-3D look**: one shader per chunk lights the rock like a raised slab: bevelled edges lit from the upper left,
   per-material bumps (pebbly soil, layered clay, cobbled mantle rock, veined deep rock, faceted shiny ore,
   flowing molten iron, a white-hot core), a visible side wall under every ledge and a soft cast shadow
@@ -41,10 +54,11 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
 - **Drop all** button releases every ball you have room for; every tap drops a ball, even overlapping taps
 - Floating coin numbers for ore, "BOOM!" for TNT, icons in the shop, an Earth cross-section on the start card
 - Ball physics written by hand: gravity, sub-steps (never skips a pixel), bounce off the surface normal
-- Balls **plow** through pixels they can break and bounce off ones they can't, so Damage upgrades turn bouncing into drilling
-- Visible damage: hit rock **cracks**, crater rims get **bruised** darker, plus impact flashes, dust puffs and chunky debris
-- **TNT pockets** (red, striped) blow round craters and can chain
-- Coins, 8 upgrades, ball capacity, free ball when broke, auto-dropper
+- Balls **plow** through blocks they break and bounce off ones they don't, so Damage upgrades turn bouncing into drilling
+- Effects: crack stages, block bursts, impact flashes and dust, critical-hit stars, drill sparks,
+  glowing laser beams, chest and crystal bursts, a violet frenzy glow
+- **TNT blocks** (red, striped) blow round craters and can chain
+- 25 upgrades, free ball when broke; the balance bot (with weapons) reaches the core in about an hour
 - HUD with real depth in km, a **depth ruler**, milestone messages for each real layer, minimap, win screen
 - **Zoom** with the wheel where you point (up to ×10) and a **magnifier** lens (Z) that follows the cursor
 - **Saving** in the browser (IndexedDB, compressed; autosave every 20 s), New game button
@@ -80,7 +94,8 @@ Open http://localhost:8000. Edit any file in `src/` and refresh.
 ## Controls
 | Input | Action |
 |---|---|
-| Click / hold | Drop balls at the cursor |
+| Click / hold | Use the selected weapon at the cursor |
+| 1 2 3 4 | Balls, bomb, drill, laser |
 | Wheel | Zoom in/out where you point (up to ×10) |
 | Z or Magnifier button | Magnifier lens that follows the cursor |
 | Shift + wheel, W/S, arrows | Scroll |
@@ -120,10 +135,10 @@ tools/
 
 ## Balancing
 ```bash
-node tools/balance.mjs 30     # 30 simulated minutes in ~20 s
+node tools/balance.mjs 70     # 70 simulated minutes in ~25 s; the bot also uses bombs, drills and the laser
 ```
-Prints coins, pixels mined, deepest point and upgrade levels each minute. Change numbers in
-`src/core/economy.js` (`UPGRADES`) and `src/config.js`, then run it again.
+Prints coins, blocks mined, deepest point and upgrade levels each minute. Change numbers in
+`src/core/economy.js` (`UPGRADES`, `recompute()`), block health and value in `src/core/materials.js` (`blockHp`, `depthValue`), then run it again.
 
 ## Licenses
 Code: MIT (same as this repo). three.js: MIT. Fonts: Lilita One and Nunito (SIL OFL, Google Fonts).

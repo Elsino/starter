@@ -3,7 +3,7 @@
 // and a soft cast shadow), balls are shaded spheres, and the sky and the hidden
 // picture sit behind.
 import * as THREE from 'three';
-import { W, H, CS, CX, CY } from '../config.js';
+import { W, H, CS, CX, CY, BPC } from '../config.js';
 import { COLOR } from '../core/materials.js';
 import { makeBackground } from './background.js';
 
@@ -56,14 +56,16 @@ const FRAG = /* glsl */`
   }
   float solid(ivec2 c) { return rawId(c) > 0.002 ? 1.0 : 0.0; }
   vec3 pal(float id) { return texelFetch(palette, ivec2(int(id), 0), 0).rgb; }
-  bool emissive(float id) { return (id > 5.5 && id < 6.5) || (id > 29.5 && id < 30.5); }
+  bool emissive(float id) { return (id > 5.5 && id < 6.5) || (id > 29.5 && id < 30.5) || (id > 22.5 && id < 23.5); }
 
   // per-material surface detail, baked once into a 4×3 atlas of 256×256 tiles (see BAKE):
   // r = height (bumps that catch the light), g = flow pattern, b = grain, a = tint
   int tileOf(float id) {
     if (id < 6.5) return int(id) - 1;              // grass, soil, clay, upper mantle, lower mantle, molten iron
-    if (id < 12.5) return 6;                       // ore
+    if (id < 13.5) return 6;                       // ore and diamond
     if (id < 21.5) return 7;                       // TNT
+    if (id < 22.5) return 2;                       // treasure chest (wood grain)
+    if (id < 23.5) return 6;                       // power crystal (facets)
     if (id < 30.5) return 8;                       // inner core
     return 9;                                      // bedrock
   }
@@ -98,12 +100,16 @@ const FRAG = /* glsl */`
         gx += w * (solid(lc + ivec2(k, 0)) - solid(lc - ivec2(k, 0)));
         gy += w * (solid(lc + ivec2(0, k)) - solid(lc - ivec2(0, k)));
       }
+      // blocks: 16×16 pixels each, every block with its own patch of texture and tint
+      vec2 bl = mod(cell, 16.0), bIdx = floor(cell / 16.0);
+      float bh = hash(bIdx * 3.1 + 7.0), bh2 = hash(bIdx * 1.7 + 31.0);
+      vec2 dc = cell + floor(vec2(bh, bh2) * 16.0) * 16.0;
       int t = tileOf(id);
-      vec4 d0 = det(t, cell);
-      float h0 = height(t, cell), bx = 0.0, by = 0.0;
+      vec4 d0 = det(t, dc);
+      float h0 = height(t, dc), bx = 0.0, by = 0.0;
       if (detail > 0.0) {                       // fine bumps only when they are big enough to see
-        bx = (height(t, cell + vec2(1, 0)) - h0) * detail;
-        by = (height(t, cell + vec2(0, 1)) - h0) * detail;
+        bx = (height(t, dc + vec2(1, 0)) - h0) * detail;
+        by = (height(t, dc + vec2(0, 1)) - h0) * detail;
       }
       vec3 n = normalize(vec3(-(gx * 1.6 + bx * 0.9), -(gy * 1.6 + by * 0.9), 1.0));
       vec3 L = normalize(LIGHT);
@@ -112,7 +118,12 @@ const FRAG = /* glsl */`
 
       // surface color variety
       c *= 0.86 + 0.24 * h0 * detail + 0.1 * (d0.b - 0.5);
-      if (id < 1.5) c = mix(c, vec3(0.62, 0.78, 0.3), 0.35 * d0.a);                         // fresh grass
+      c *= 0.92 + 0.16 * bh;                                                                  // each block a little different
+      if (id < 1.5) {                                                                         // grass on top, soil below
+        float edgeY = 3.0 + floor(hash(vec2(cell.x, 3.0)) * 3.0);
+        if (bl.y > edgeY) c = pal(2.0) * (0.86 + 0.24 * h0 * detail + 0.1 * (d0.b - 0.5)) * (0.92 + 0.16 * bh);
+        else c = mix(c, vec3(0.62, 0.78, 0.3), 0.35 * d0.a);
+      }
       bool glow = emissive(id);
       if (id > 5.5 && id < 6.5) {                                                             // flowing molten iron
         float m = det(5, cell + floor(vec2(time * 1.25, time * 3.0))).g;
@@ -120,24 +131,58 @@ const FRAG = /* glsl */`
       } else if (id > 29.5 && id < 30.5) {                                                    // white-hot core
         float m = det(8, cell + floor(vec2(time * 5.0))).g;
         c = mix(vec3(1.0, 0.66, 0.18), vec3(1.0, 0.97, 0.82), smoothstep(0.3, 0.8, m));
+      } else if (id > 22.5 && id < 23.5) {                                                    // power crystal: pulsing violet
+        c = mix(vec3(0.45, 0.16, 0.85), vec3(0.95, 0.75, 1.0), smoothstep(0.35, 0.95, d0.r + 0.15 * sin(time * 4.0 + bh * 6.0)));
+        c *= 0.85 + 0.3 * (0.5 + 0.5 * sin(time * 3.0 + bIdx.x));
+      } else if (id > 21.5 && id < 22.5) {                                                    // treasure chest: planks + gold
+        c *= mod(bl.y, 5.0) < 1.0 ? 0.6 : 1.0;
+        bool band = bl.x < 2.0 || bl.x > 13.0 || bl.y < 2.0 || bl.y > 13.0 || (bl.y > 6.0 && bl.y < 9.0);
+        if (band) c = vec3(0.98, 0.78, 0.25) * (0.8 + 0.3 * d0.b);
+        if (bl.x > 6.0 && bl.x < 9.0 && bl.y > 5.0 && bl.y < 11.0) c = vec3(0.3, 0.2, 0.08);  // lock
+        c += vec3(0.25, 0.18, 0.0) * step(0.985, hash(cell + floor(time * 3.0)));               // glint
       } else if (id > 20.5 && id < 21.5) {                                                    // TNT: striped, pulsing
-        c *= mod(cell.y, 4.0) < 2.0 ? 1.0 : 0.72;
-        c += 0.12 * sin(time * 6.0 + cell.x * 0.1);
+        c *= mod(bl.x + bl.y, 6.0) < 3.0 ? 1.0 : 0.62;                                       // diagonal warning stripes
+        c += 0.12 * sin(time * 6.0 + bIdx.x + bIdx.y);
       }
+      // block rims: lit top-left edge, shaded bottom-right edge
+      if (bl.x < 1.0 || bl.y < 1.0) c *= 1.16;
+      else if (bl.x > 14.0 || bl.y > 14.0) c *= 0.74;
 
-      // damage: darker, cracked, chipped
-      float w = texelFetch(wearMap, lc, 0).r;
+      // damage: the block cracks in steps, from a point near its middle out to its edges
+      float w = texelFetch(wearMap, lc >> 4, 0).r;
       if (w > 0.0) {
-        c *= 1.0 - 0.45 * w;
-        float h1 = hash(cell * 1.37 + 5.1), clump = hash(floor(cell / 2.0) + 9.7);
-        if (h1 * 0.55 + clump * 0.45 < w * 0.72) { c *= 0.38; shade = min(shade, 0.7); }   // crack
-        else if (h1 > 1.0 - w * 0.18) c = mix(c, vec3(1.0, 0.93, 0.8), 0.2);                  // chipped fleck
+        float stage = ceil(w * 7.0) / 7.0;
+        c *= 1.0 - 0.32 * stage;
+        vec2 q = bl + 0.5 - (vec2(5.0) + 6.0 * vec2(bh2, bh));
+        bool crack = false, rim = false;
+        int rays = 3 + int(stage * 4.0);
+        for (int i = 0; i < 7; i++) {
+          if (i >= rays) break;
+          float fi = float(i);
+          float a = 6.2832 * (fi / float(rays) + 0.25 * hash(bIdx + fi * 11.0));
+          vec2 d = vec2(cos(a), sin(a));
+          float along = dot(q, d), across = q.x * d.y - q.y * d.x;
+          float u = along * 0.45, uf = fract(u);
+          vec2 seed = bIdx * 2.3 + vec2(0.0, fi * 7.0);
+          float jag = (mix(hash(seed + vec2(floor(u), 0.0)), hash(seed + vec2(floor(u) + 1.0, 0.0)), uf * uf * (3.0 - 2.0 * uf)) - 0.5)
+                      * 3.0 * min(1.0, along * 0.3);
+          float len = stage * (8.0 + 8.0 * hash(bIdx + fi * 5.3));
+          float dist = abs(across - jag);
+          if (along > -0.5 && along < len) {
+            if (dist < 0.5 + 0.3 * stage * (1.0 - along / len)) crack = true;
+            else if (dist < 1.25) rim = true;
+          }
+        }
+        if (crack) { c *= 0.22; shade = min(shade, 0.6); }
+        else if (rim) c *= 1.12;                                                              // lit crack edge
+        else if (hash(cell * 1.37 + 5.1) > 1.0 - stage * 0.12) c = mix(c, vec3(1.0, 0.93, 0.8), 0.25); // chipped fleck
       }
 
       if (glow) c *= 0.78 + 0.3 * shade;
       else c = depthGrade(c * shade, cell.y);
 
-      if (id > 9.5 && id < 12.5) {                                                           // ore: shiny facets + sparkle
+      if (id > 12.5 && id < 13.5) c = mix(c, vec3(0.5, 1.0, 1.0), 0.25 * step(0.6, d0.r));      // diamond: icy facets
+      if ((id > 9.5 && id < 13.5) || (id > 22.5 && id < 23.5)) {                             // ore: shiny facets + sparkle
         vec3 hv = normalize(L + vec3(0.0, 0.0, 1.0));
         c += pow(max(dot(n, hv), 0.0), 22.0) * 0.55;
         c += 0.5 * step(0.993, hash(cell + floor(time * 4.0)));
@@ -233,11 +278,11 @@ const BAKE_FRAG = /* glsl */`
 const BALL_VERT = /* glsl */`
   in vec4 aBall; in vec2 aVel;   // x, -y, radius, depth 0..1 / velocity (field units)
   uniform float minR;
-  out vec2 vQ; out float vDepth;
+  out vec2 vQ; out float vDepth; flat out int vKind;
   void main() {
     float r = max(aBall.z, minR);
     vec2 q = position.xy * 3.2;
-    vQ = q; vDepth = aBall.w;
+    vQ = q; vKind = int(aBall.w); vDepth = fract(aBall.w);
     vec2 v = vec2(aVel.x, -aVel.y); float sp = length(v);
     vec2 d = sp > 1.0 ? v / sp : vec2(1.0, 0.0), nrm = vec2(-d.y, d.x);
     float st = 1.0 + min(sp / 1400.0, 1.0) * 0.45;
@@ -246,7 +291,7 @@ const BALL_VERT = /* glsl */`
   }`;
 const BALL_FRAG = /* glsl */`
   precision highp float;
-  in vec2 vQ; in float vDepth; out vec4 outColor;
+  in vec2 vQ; in float vDepth; flat in int vKind; uniform float time; out vec4 outColor;
   vec4 over(vec4 top, vec4 bot) {
     float a = top.a + bot.a * (1.0 - top.a);
     return a > 0.0 ? vec4((top.rgb * top.a + bot.rgb * bot.a * (1.0 - top.a)) / a, a) : vec4(0.0);
@@ -256,7 +301,9 @@ const BALL_FRAG = /* glsl */`
     float aa = max(fwidth(d), 0.04);
     // glow
     float g = exp(-max(d - 1.0, 0.0) * 1.7) * (0.08 + 0.32 * vDepth) * (1.0 - smoothstep(2.4, 3.2, d));
-    vec4 col = vec4(mix(vec3(1.0, 0.85, 0.55), vec3(1.0, 0.55, 0.2), vDepth), g);
+    vec3 gc = vKind == 1 || vKind == 3 ? vec3(1.0, 0.35, 0.15) : vKind == 2 ? vec3(0.55, 0.85, 1.0) : mix(vec3(1.0, 0.85, 0.55), vec3(1.0, 0.55, 0.2), vDepth);
+    if (vKind != 0) g = max(g, exp(-max(d - 1.0, 0.0) * 1.7) * 0.35 * (1.0 - smoothstep(2.4, 3.2, d)));
+    vec4 col = vec4(gc, g);
     // shadow, down and to the right
     float ds = length(vQ - vec2(0.5, -0.65));
     col = over(vec4(0.0, 0.0, 0.0, (1.0 - smoothstep(0.7, 1.15, ds)) * 0.5), col);
@@ -266,6 +313,12 @@ const BALL_FRAG = /* glsl */`
       vec3 n = vec3(vQ, z), L = normalize(vec3(-0.5, 0.65, 0.6));
       float diff = max(dot(n, L), 0.0);
       vec3 base = vec3(1.0, 0.95, 0.83);
+      if (vKind == 1 || vKind == 3) {                       // bomb: dark iron with a blinking red light
+        base = vec3(0.2, 0.18, 0.22);
+        if (length(vQ - vec2(0.15, 0.35)) < 0.28) base = vec3(1.0, 0.2, 0.1) * (0.6 + 0.8 * step(0.5, fract(time * 4.0)));
+      } else if (vKind == 2) {                              // drill: steel with a spinning spiral
+        base = vec3(0.62, 0.7, 0.78) * (0.75 + 0.35 * step(0.5, fract(atan(vQ.y, vQ.x) / 6.2832 * 3.0 + length(vQ) * 1.5 - time * 6.0)));
+      }
       vec3 c = base * (0.32 + 0.82 * diff);
       c += pow(max(dot(n, normalize(L + vec3(0.0, 0.0, 1.0))), 0.0), 28.0) * 0.7;
       c = mix(c, vec3(0.18, 0.1, 0.05), smoothstep(0.82, 1.0, d) * 0.85);   // dark outline
@@ -360,7 +413,7 @@ export class View {
     this.chunkTex = []; this.chunkMesh = []; this.wearTex = [];
     for (let ci = 0; ci < CX * CY; ci++) {
       this.chunkTex.push(byteTex(new Uint8Array(CS * CS), CS, CS));
-      this.wearTex.push(byteTex(new Uint8Array(CS * CS), CS, CS));
+      this.wearTex.push(byteTex(new Uint8Array(BPC * BPC), BPC, BPC));
     }
     for (let ci = 0; ci < CX * CY; ci++) {
       const cx = ci % CX, cy = (ci / CX) | 0;
@@ -406,7 +459,7 @@ export class View {
     this.minR = { value: 1 };
     this.ballMesh = new THREE.Mesh(bg, new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3, vertexShader: BALL_VERT, fragmentShader: BALL_FRAG,
-      uniforms: { minR: this.minR }, transparent: true, depthTest: false, depthWrite: false,
+      uniforms: { minR: this.minR, time: this.time }, transparent: true, depthTest: false, depthWrite: false,
     }));
     this.ballMesh.frustumCulled = false;
     this.ballMesh.renderOrder = ORDER.balls;
@@ -430,6 +483,32 @@ export class View {
     this.debris.frustumCulled = false;
     this.debris.renderOrder = ORDER.debris;
     this.scene.add(this.debris);
+    // laser beams: one glowing quad per burning column
+    const beamMat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      uniforms: { time: this.time, alpha: { value: 1 } },
+      vertexShader: /* glsl */`out vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: /* glsl */`
+        precision highp float; in vec2 vUv; uniform float time, alpha; out vec4 outColor;
+        void main() {
+          float x = abs(vUv.x - 0.5) * 2.0;
+          float flick = 0.85 + 0.15 * sin(time * 50.0 + vUv.y * 40.0);
+          float core = exp(-x * x * 40.0), glow = exp(-x * x * 4.0);
+          float ripple = 0.5 + 0.5 * sin(vUv.y * 120.0 - time * 30.0);
+          vec3 c = vec3(1.0, 0.25, 0.45) * glow * (0.55 + 0.25 * ripple) + vec3(1.0, 0.95, 1.0) * core;
+          outColor = vec4(c * flick * alpha, 1.0);
+        }`,
+      transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    this.beams = [];
+    const beamGeo = new THREE.PlaneGeometry(1, 1);
+    for (let k = 0; k < 12; k++) {
+      const m = new THREE.Mesh(beamGeo, beamMat.clone());
+      m.material.uniforms.time = this.time;
+      m.visible = false; m.frustumCulled = false; m.renderOrder = ORDER.flash + 0.5;
+      this.scene.add(m); this.beams.push(m);
+    }
+
     // fx: flashes and dust puffs as soft round points (size in field pixels)
     this.fxMax = 2000;
     const fg = View.pointGeometry(this.fxMax);
@@ -483,6 +562,19 @@ export class View {
       life: new Float32Array(n), max: new Float32Array(n), s0: new Float32Array(n), s1: new Float32Array(n),
       a0: new Float32Array(n), vy: new Float32Array(n),
     };
+  }
+
+  /** A ring of flashes and chunky sparks in one colour (chests, crystals). */
+  burst(x, y, c, n) {
+    this.spawnFx(this.flashState, x, y, c[0], c[1], c[2], 10, 90, 1.0, 0.45);
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2, sp = 140 + Math.random() * 220;
+      const d = this.dNext; this.dNext = (d + 1) % this.debrisMax;
+      this.dPos[d * 3] = x; this.dPos[d * 3 + 1] = -y;
+      this.dVel[d * 2] = Math.cos(a) * sp; this.dVel[d * 2 + 1] = Math.sin(a) * sp + 120;
+      this.dLife[d] = 0.6 + Math.random() * 0.5;
+      this.dCol[d * 3] = c[0]; this.dCol[d * 3 + 1] = c[1]; this.dCol[d * 3 + 2] = c[2];
+    }
   }
 
   /** One soft point: grows from size s0 to s1 and fades out over `life` seconds. */
@@ -542,7 +634,7 @@ export class View {
     this.detail.value = Math.min(1, Math.max(0, (zoom * pr - 0.45) / 0.9));
     this.fxScale.value = zoom * pr;
     this.minR.value = 1.6 / zoom;
-    this.debrisSize.value = Math.max(2, Math.min(14, zoom * 1.6)) * pr;
+    this.debrisSize.value = Math.max(2, Math.min(30, zoom * 4.5)) * pr;
   }
 
   /** Quality setting: 'auto' adapts; 'high', 'medium' and 'low' fix the render resolution. */
@@ -591,7 +683,7 @@ export class View {
     const ba = this.ballAttr.array, va = this.velAttr.array;
     for (let i = 0; i < b.n; i++) {
       const o = i * 4;
-      ba[o] = b.px[i]; ba[o + 1] = -b.py[i]; ba[o + 2] = b.r[i]; ba[o + 3] = Math.min(1, Math.max(0, b.py[i] / H));
+      ba[o] = b.px[i]; ba[o + 1] = -b.py[i]; ba[o + 2] = b.r[i]; ba[o + 3] = b.kind[i] + Math.min(0.99, Math.max(0, b.py[i] / H));
       va[i * 2] = b.vx[i]; va[i * 2 + 1] = b.vy[i];
     }
     this.ballMesh.geometry.instanceCount = b.n;
@@ -624,19 +716,60 @@ export class View {
         this.spawnFx(this.dustState, x + Math.cos(a) * r, y + Math.sin(a) * r, 0.45, 0.36, 0.3, r * 0.6, r * 1.6, 0.6, 0.9 + Math.random() * 0.5, 25);
       }
     }
+    // laser beams and their burn marks
+    let bi = 0;
+    for (const l of g.lasers) {
+      const fade = Math.min(1, l.t * 4, (g.eco.laserTime - l.t) * 8 + 0.2);
+      for (let c = 0; c < l.w && bi < this.beams.length; c++) {
+        const m = this.beams[bi++], x = (l.x + c + 0.5) * 16, top = -SKY_ABOVE, bot = l.hy[c] || 0;
+        m.visible = true;
+        m.scale.set(26, bot - top, 1);
+        m.position.set(x, -(top + bot) / 2, 0);
+        m.material.uniforms.alpha.value = fade;
+        if (this.particles && Math.random() < 0.7) {
+          this.spawnFx(this.flashState, x + (Math.random() - 0.5) * 10, bot, 1.0, 0.55, 0.4, 6, 22, 0.9, 0.18);
+          const k = this.dNext; this.dNext = (k + 1) % this.debrisMax;
+          this.dPos[k * 3] = x + (Math.random() - 0.5) * 12; this.dPos[k * 3 + 1] = -bot;
+          this.dVel[k * 2] = (Math.random() - 0.5) * 260; this.dVel[k * 2 + 1] = 80 + Math.random() * 200;
+          this.dLife[k] = 0.25 + Math.random() * 0.3;
+          this.dCol[k * 3] = 1.0; this.dCol[k * 3 + 1] = 0.6 + Math.random() * 0.3; this.dCol[k * 3 + 2] = 0.3;
+        }
+      }
+    }
+    for (; bi < this.beams.length; bi++) this.beams[bi].visible = false;
+    if (g.lasers.length && this.shakeOn) this.shake = Math.max(this.shake, 0.12);
+    // critical hits: a bright star; drills: sparks
+    for (let c = 0; c < b.critN && this.particles; c++) {
+      this.spawnFx(this.flashState, b.crits[c * 2], b.crits[c * 2 + 1], 1.0, 0.95, 0.45, 8, 34, 0.95, 0.22);
+    }
+    b.critN = 0;
+    for (let c = 0; c < b.sparkN && this.particles; c++) {
+      if (Math.random() > 0.6) continue;
+      const x = b.sparks[c * 2], y = b.sparks[c * 2 + 1];
+      this.spawnFx(this.flashState, x, y, 0.7, 0.9, 1.0, 3, 12, 0.8, 0.12);
+      const k = this.dNext; this.dNext = (k + 1) % this.debrisMax;
+      this.dPos[k * 3] = x; this.dPos[k * 3 + 1] = -y;
+      this.dVel[k * 2] = (Math.random() - 0.5) * 300; this.dVel[k * 2 + 1] = 60 + Math.random() * 160;
+      this.dLife[k] = 0.2 + Math.random() * 0.25;
+      this.dCol[k * 3] = 1.0; this.dCol[k * 3 + 1] = 0.85; this.dCol[k * 3 + 2] = 0.45;
+    }
+    b.sparkN = 0;
     this.updatePool(this.flashState, dt);
     this.updatePool(this.dustState, dt);
 
-    // debris from this frame's broken pixels
-    const ev = f.events, chance = Math.min(1, 500 / Math.max(1, f.eventCount)) * this.particles;
-    for (let e = 0; e < f.eventCount; e++) {
-      if (Math.random() > chance) continue;
-      const k = this.dNext; this.dNext = (k + 1) % this.debrisMax;
+    // broken blocks burst into chunky pieces and a puff of dust
+    const ev = f.events, pieces = Math.round(Math.min(10, 1200 / Math.max(1, f.eventCount)) * this.particles);
+    for (let e = 0; e < f.eventCount && pieces > 0; e++) {
       const x = ev[e * 3], y = ev[e * 3 + 1], c = this.rawColors[ev[e * 3 + 2]];
-      this.dPos[k * 3] = x + 0.5; this.dPos[k * 3 + 1] = -y - 0.5;
-      this.dVel[k * 2] = (Math.random() - 0.5) * 180; this.dVel[k * 2 + 1] = 60 + Math.random() * 160;
-      this.dLife[k] = 0.5 + Math.random() * 0.5;
-      this.dCol[k * 3] = c[0]; this.dCol[k * 3 + 1] = c[1]; this.dCol[k * 3 + 2] = c[2];
+      if (e < 40) this.spawnFx(this.dustState, x, y, Math.min(1, c[0] * 1.1), Math.min(1, c[1] * 1.1), Math.min(1, c[2] * 1.1), 8, 22, 0.5, 0.5 + Math.random() * 0.3, 14);
+      for (let n = 0; n < pieces; n++) {
+        const k = this.dNext; this.dNext = (k + 1) % this.debrisMax;
+        const ox = (Math.random() - 0.5) * 13, oy = (Math.random() - 0.5) * 13, sh = 0.75 + Math.random() * 0.4;
+        this.dPos[k * 3] = x + ox; this.dPos[k * 3 + 1] = -y - oy;
+        this.dVel[k * 2] = ox * 14 + (Math.random() - 0.5) * 80; this.dVel[k * 2 + 1] = 90 - oy * 12 + Math.random() * 120;
+        this.dLife[k] = 0.45 + Math.random() * 0.45;
+        this.dCol[k * 3] = c[0] * sh; this.dCol[k * 3 + 1] = c[1] * sh; this.dCol[k * 3 + 2] = c[2] * sh;
+      }
     }
     for (let k = 0; k < this.debrisMax; k++) {
       if (this.dLife[k] <= 0) continue;

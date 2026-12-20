@@ -43,7 +43,7 @@ const AUDIO_ROWS = [
   { ch: 'sfx', name: 'Sound effects', note: 'All game sounds below' },
   { ch: 'dig', name: 'Digging and hits', note: 'Balls hitting and breaking rock', sub: true },
   { ch: 'ore', name: 'Ore and coins', note: 'Copper, silver and gold chimes', sub: true },
-  { ch: 'boom', name: 'Explosions', note: 'TNT blasts', sub: true },
+  { ch: 'boom', name: 'Explosions and weapons', note: 'Bombs, TNT, drills and the laser', sub: true },
   { ch: 'ui', name: 'Interface', note: 'Buttons and upgrades', sub: true },
 ];
 const SPEAKER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="w1" d="M16 9.5a3.5 3.5 0 0 1 0 5"/><path class="w2" d="M18.5 7a7 7 0 0 1 0 10"/><path class="x" d="M16 9l5 6m0-6l-5 6"/></svg>';

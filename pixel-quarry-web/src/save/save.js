@@ -34,7 +34,7 @@ export async function saveGame(game) {
   const snap = game.snapshot();
   snap.zipped = canZip;
   snap.chunks = await Promise.all(snap.chunks.map(async (c) => ({
-    ci: c.ci, mat: await gzip(c.mat), hp: await gzip(c.hp), wear: await gzip(c.wear),
+    ci: c.ci, mat: await gzip(c.mat), hp: await gzip(new Uint8Array(c.hp.buffer, c.hp.byteOffset, c.hp.byteLength)), wear: await gzip(c.wear),
   })));
   snap.savedAt = Date.now();
   await tx('readwrite', (s) => s.put(snap, KEY));
@@ -43,12 +43,14 @@ export async function saveGame(game) {
 
 export async function loadGame() {
   const snap = await tx('readonly', (s) => s.get(KEY));
-  if (!snap || snap.version !== 1) return null;
+  if (!snap || snap.version !== 2) return null; // older saves were made of single pixels, not blocks
   snap.chunks = await Promise.all((snap.chunks || []).map(async (c) => ({
-    ci: c.ci, mat: await gunzip(c.mat, snap.zipped), hp: await gunzip(c.hp, snap.zipped), wear: await gunzip(c.wear, snap.zipped),
+    ci: c.ci, mat: await gunzip(c.mat, snap.zipped), hp: u16(await gunzip(c.hp, snap.zipped)), wear: await gunzip(c.wear, snap.zipped),
   })));
   return snap;
 }
+
+const u16 = (u8) => new Uint16Array(u8.slice().buffer); // block health is stored as 16-bit numbers
 
 export const deleteSave = () => tx('readwrite', (s) => s.delete(KEY));
 

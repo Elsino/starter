@@ -1,24 +1,30 @@
-// Material table. One byte per pixel stores the id; 0 is air.
+// Material table. One byte per pixel stores the id; 0 is air. Every pixel of a block has the same id.
 export const AIR = 0, GRASS = 1, TOPSOIL = 2, CLAY = 3, STONE = 4, DEEP = 5, MAGMA = 6;
-export const COPPER = 10, SILVER = 11, GOLD = 12;
-export const TNT = 21;
+export const COPPER = 10, SILVER = 11, GOLD = 12, DIAMOND = 13;
+export const TNT = 21, CHEST = 22, CRYSTAL = 23;
 export const CORE = 30;
 export const BEDROCK = 254;
 
+// hp: hits to break at ball damage 1 near the surface (grows with depth, see blockHp)
+// value: coins near the surface (grows with depth, see depthValue)
+// hardness: ball energy used per hit
 const defs = [
-  // id,      name,        hp,  value, hardness, color
-  [GRASS,   'Grass',       1,   1,   1,  0x6f9a3c],
-  [TOPSOIL, 'Topsoil',     2,   1,   1,  0x7a5233],
-  [CLAY,    'Clay',        3,   2,   1,  0xa4623b],
-  [STONE,   'Upper mantle rock', 6, 3,  2,  0x7d8088],
-  [DEEP,    'Lower mantle rock', 18, 6, 3,  0x4b4f60],
-  [MAGMA,   'Molten iron', 40,  12,  4,  0x8c3a1c],
-  [COPPER,  'Copper ore',  4,   10,  1,  0xd9813f],
-  [SILVER,  'Silver ore',  10,  30,  2,  0xd4dbe6],
-  [GOLD,    'Gold ore',    20,  90,  3,  0xf5c533],
-  [TNT,     'TNT pocket',  1,   0,   1,  0xe0412f],
-  [CORE,    'Inner core iron', 80, 250, 5, 0xffcf4a],
-  [BEDROCK, 'Bedrock',     255, 0,   2,  0x1c1a22],
+  // id,      name,               hp,  value, hardness, color
+  [GRASS,   'Grass',              1,   0.4,  1,  0x6f9a3c],
+  [TOPSOIL, 'Topsoil',            1,   0.4,  1,  0x7a5233],
+  [CLAY,    'Clay',               3,   1,    1,  0xa4623b],
+  [STONE,   'Upper mantle rock',  8,   2.5,  2,  0x7d8088],
+  [DEEP,    'Lower mantle rock',  24,  6,    3,  0x4b4f60],
+  [MAGMA,   'Molten iron',        50,  15,   4,  0x8c3a1c],
+  [COPPER,  'Copper ore',         4,   8,    1,  0xd9813f],
+  [SILVER,  'Silver ore',         12,  25,   2,  0xd4dbe6],
+  [GOLD,    'Gold ore',           30,  70,   3,  0xf5c533],
+  [DIAMOND, 'Diamond',            60,  220,  4,  0x7ff0f0],
+  [TNT,     'TNT block',          1,   0,    1,  0xe0412f],
+  [CHEST,   'Treasure chest',     4,   0,    1,  0xa8702a],
+  [CRYSTAL, 'Power crystal',      6,   0,    1,  0xc77dff],
+  [CORE,    'Inner core iron',    100, 40,   5,  0xffcf4a],
+  [BEDROCK, 'Bedrock',            255, 0,    2,  0x1c1a22],
 ];
 
 export const HP = new Uint8Array(256);
@@ -29,7 +35,16 @@ export const NAME = [];
 for (const [id, name, hp, value, hard, color] of defs) {
   HP[id] = hp; VALUE[id] = value; HARDNESS[id] = hard; COLOR[id] = color; NAME[id] = name;
 }
-export const isOre = (id) => id >= COPPER && id <= GOLD;
+export const isOre = (id) => id >= COPPER && id <= DIAMOND;
+
+/** Health of a block of material `id` at depth y: 1 hit at the top, tougher deeper down. */
+export function blockHp(id, y) {
+  if (id === BEDROCK) return 65535;
+  const d = Math.max(0, y) / 5000;
+  return Math.max(1, Math.min(65000, Math.round(HP[id] * (1 + 60 * d ** 1.6))));
+}
+/** Reward multiplier for depth: deeper blocks pay more. */
+export const depthValue = (y) => 1 + 10 * (Math.max(0, y) / 5000) ** 1.5;
 
 // ── Real Earth depths ────────────────────────────────────────────────────────
 // The field is a slice from sea level down to the center of the Earth.
