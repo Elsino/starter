@@ -261,7 +261,10 @@ export class View {
   constructor(canvas, game) {
     this.game = game;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // resolution adapts to the device: starts at the screen's own (max 2) and steps down if frames get slow
+    this.maxRatio = Math.min(window.devicePixelRatio || 1, 2);
+    this.renderer.setPixelRatio(this.maxRatio);
+    this.perf = { t: 0, frames: 0, good: 0 };
     this.renderer.setClearColor(0x120c09);
     this.renderer.sortObjects = true;
     this.scene = new THREE.Scene();
@@ -481,9 +484,24 @@ export class View {
     this.debrisSize.value = Math.max(2, Math.min(14, zoom * 1.6)) * pr;
   }
 
+  /** Lowers the render resolution when the frame rate drops, and raises it again when there is room. */
+  adapt(dt) {
+    const p = this.perf;
+    p.t += dt; p.frames++;
+    if (p.t < 2) return;
+    const fps = p.frames / p.t, r = this.renderer.getPixelRatio();
+    p.t = 0; p.frames = 0;
+    let next = r;
+    if (fps < 40 && r > 0.6) { next = Math.max(0.6, r - 0.25); p.good = 0; }
+    else if (fps > 57) { if (++p.good >= 3 && r < this.maxRatio) { next = Math.min(this.maxRatio, r + 0.25); p.good = 0; } }
+    else p.good = 0;
+    if (next !== r) { this.renderer.setPixelRatio(next); this.renderer.setSize(this.w, this.h, false); }
+  }
+
   sync(dt) {
     const g = this.game, f = g.field, b = g.balls;
     this.time.value += dt;
+    if (dt > 0) this.adapt(dt);
 
     // upload changed chunks (at most 24 per frame)
     let uploads = 0;

@@ -86,7 +86,9 @@ async function start(hotData = {}) {
       pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), zoom: view.zoom, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, camX: view.camX, camY: view.camY };
       return;
     }
-    dropping = { x, y }; dropAcc = 1; // first ball drops immediately
+    dropping = { x, y }; dropAcc = 0;
+    // drop the first ball right now: on a slow frame a quick click can end before the next frame
+    if (running) game.drop(view.toField(x, y)[0]);
   });
   canvas.addEventListener('pointermove', (e) => {
     const [x, y] = local(e);
