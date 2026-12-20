@@ -264,7 +264,8 @@ export class Field {
       if (n++ > budget) { this.active.add(k); continue; }
       const bx = k % BW, by = (k / BW) | 0, id = this.block(bx, by);
       const slab = this.loose.get(k);
-      if (slab !== undefined) {
+      if (slab !== undefined && !SPAN[id] && !FINDS[id]) this.loose.delete(k); // no rock here any more (air, sand, liquid): it moves as itself
+      else if (slab !== undefined) {
         if (!this.mat[this.chunkOf(bx, by).ci]) { this.loose.delete(k); continue; } // its rock is not there (yet): it stays put
         const below = by + 1 < BH ? this.block(bx, by + 1) : BEDROCK;
         if (below === AIR || isFluid(below)) {
@@ -442,6 +443,7 @@ export class Field {
     this.touched[ci] = 1;
     this.markDirty(ci); this.markWear(ci);
     this.hp[ci][bi] = 0; this.wear[ci][bi] = 0; this.flash[ci][bi] = 0;
+    this.loose.delete(by * BW + bx); // a falling slab block broken in mid-air: nothing is left to land
     const yEnd = Math.min(BLOCK, H - y0);
     for (let y = 0; y < yEnd; y++) m.fill(AIR, ((ly + y) << SHIFT) | lx, (((ly + y) << SHIFT) | lx) + BLOCK);
     this.mined++;

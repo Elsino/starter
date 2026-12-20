@@ -146,14 +146,17 @@ const FRAG = /* glsl */`
   }
   // dark, base and light tone of each plain rock
   void cavernTones(int t, float id, out vec3 d, out vec3 m, out vec3 l) {
+    float k = 1.0;
+    if (id > 16.5 && id < 19.5) { t = int(id + 0.5) - 15; k = 0.65; }   // clay and mantle rubble: its host rock's tones, 35% darker
     if (t == 1)       { d = vec3(0.13, 0.08, 0.06); m = vec3(0.30, 0.19, 0.12); l = vec3(0.50, 0.36, 0.23); }   // soil
     else if (t == 2)  { d = vec3(0.24, 0.10, 0.08); m = vec3(0.48, 0.23, 0.15); l = vec3(0.74, 0.47, 0.33); }   // clay
     else if (t == 3)  { d = vec3(0.08, 0.11, 0.17); m = vec3(0.22, 0.30, 0.40); l = vec3(0.58, 0.70, 0.80); }   // slate, icy veins
     else if (t == 4)  { d = vec3(0.04, 0.10, 0.10); m = vec3(0.12, 0.25, 0.24); l = vec3(0.40, 0.58, 0.50); }   // deep green rock
     else if (t == 10) { d = vec3(0.40, 0.31, 0.19); m = vec3(0.62, 0.50, 0.32); l = vec3(0.84, 0.74, 0.53); }   // sand
-    else if (id > 16.5) { vec3 c = pal(id); d = c * 0.19; m = c * 0.54; l = c * 0.97; }                     // tiered rubble
+    else if (id > 16.5) { vec3 c = pal(id); d = c * 0.26; m = c * 0.78; l = c * 1.3; }                      // iron slag, tinted by its colour
     else if (id > 8.5){ d = vec3(0.07, 0.06, 0.06); m = vec3(0.20, 0.18, 0.16); l = vec3(0.36, 0.32, 0.28); }   // rubble
     else              { d = vec3(0.14, 0.13, 0.13); m = vec3(0.32, 0.30, 0.28); l = vec3(0.52, 0.49, 0.45); }   // gravel
+    d *= k; m *= k; l *= k;
   }
 
   vec3 depthGrade(vec3 c, float y) {

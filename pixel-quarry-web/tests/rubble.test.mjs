@@ -180,3 +180,16 @@ test('falling slab blocks survive a save', () => {
   assert.doesNotThrow(() => { const o = new Game(11); o.restore(old); });
   assert.doesNotThrow(() => { const o = new Game(11); o.restore({ ...snap, loose: [null, [1.5, 2], ['a', 1], [-1, 3], 7] }); assert.equal(o.field.loose.size, 0); });
 });
+
+test('a slab block broken in mid-air leaves nothing behind, and what falls into its place stays itself', () => {
+  const g = box(), f = g.field, y = Y0 + 2;
+  for (let x = 30; x <= 34; x++) { f.setBlock(x, y, STONE, 50); f.loose.set(y * BW + x, looseFlags(9, true)); f.active.add(y * BW + x); }
+  f.setBlock(32, y - 1, WATER, 6); f.active.add((y - 1) * BW + 32);
+  for (let t = 0; t < 3; t++) f.settle();
+  for (const x of [31, 32]) { const k = [...f.loose.keys()].find((k) => k % BW === x); f.breakBlock(x, (k / BW) | 0, STONE); }
+  settleAll(g);
+  const count = {};
+  for (let yy = Y0 + 1; yy < Y1; yy++) for (let x = X0 + 1; x < X1; x++) { const id = f.block(x, yy); if (id) count[id] = (count[id] || 0) + 1; }
+  assert.deepEqual(count, { [STONE_RUBBLE]: 3, [WATER]: 1 }, 'three slab blocks land, the water stays water, no rubble out of thin air');
+  assert.equal(f.loose.size, 0);
+});
