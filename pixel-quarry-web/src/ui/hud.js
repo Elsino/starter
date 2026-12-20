@@ -45,6 +45,9 @@ const ICONS = {
   quakePower: '<path d="M2 14h4l2-6 3 12 3-14 2 8h6"/><path d="M18 3l2 2m0-2-2 2"/>',
   quakeCharge: '<circle cx="12" cy="13" r="8"/><path d="M8 13h2l1-3 2 6 1-3h2"/>',
   miners: '<rect x="5" y="5" width="14" height="10" rx="3"/><circle cx="15" cy="10" r="1.6"/><path d="M9 15l3 6 3-6"/>',
+  props: '<path d="M4 4.5h16M6 19.5h12"/><path d="M10 4.5v15h4v-15"/><path d="M10 9h4" opacity=".6"/>',
+  bolts: '<path d="M3 3h18v7H3z"/><path d="M12 10v11M9.5 13h5M9.5 16h5M9.5 19h5"/>',
+  demolition: '<path d="M3 3h18v5H3z"/><path d="M7 11l-1.5 2.5M12 11v3M17 11l1.5 2.5"/><circle cx="12" cy="19" r="2.6"/>',
   minerPower: '<rect x="5" y="3" width="14" height="9" rx="3"/><path d="M8 12l4 9 4-9M10 16h4"/>',
   minerSpeed: '<rect x="7" y="5" width="12" height="9" rx="3"/><path d="M2 7h3M1 10h4M2 13h3M10 14l3 6 3-6"/>',
   cannon: '<rect x="5" y="4" width="14" height="7" rx="2.5"/><path d="M10 11v6.5h4V11M12 20.5v1"/>',
@@ -67,7 +70,7 @@ export class Hud {
     this.el = {
       coins: $('coins'), mined: $('mined'), minedPct: $('minedPct'), depthBar: $('depthBar'), toCenter: $('toCenter'),
       depth: $('depth'), layer: $('layer'), balls: $('balls'), toast: $('toast'),
-      coinWait: $('coinWait'), freeIn: $('freeIn'), ballChip: $('ballChip'), ballsFull: $('ballsFull'), cannonBtn: $('cannonBtn'), cannonN: $('cannonN'),
+      coinWait: $('coinWait'), freeIn: $('freeIn'), ballChip: $('ballChip'), ballsFull: $('ballsFull'), cannonBtn: $('cannonBtn'), cannonN: $('cannonN'), propBtn: $('propBtn'), propN: $('propN'),
       frenzyChip: $('frenzyChip'), frenzy: $('frenzy'), frenzyFx: $('frenzyFx'), comboChip: $('comboChip'), combo: $('combo'),
     };
     // shop: one section per weapon, buttons rendered once and updated in place
@@ -437,6 +440,13 @@ export class Hud {
     // cannons: the place button and how many are out
     show(this.el.cannonBtn, eco.cannons > 0);
     if (eco.cannons > 0) put(this.el.cannonN, `${g.cannons.length}/${eco.cannons}`);
+    // pit props (once floor 1 is open): the Shoring button, how many stand, and the wait for one the mountain broke
+    const shoring = g.floor >= 1;
+    show(this.el.propBtn, shoring);
+    if (shoring) {
+      const free = g.props.length + g.propWait.length < eco.props;
+      put(this.el.propN, `${g.props.length}/${eco.props}${!free && g.propWait.length ? ` · ${Math.ceil(Math.min(...g.propWait))}s` : ''}`);
+    }
     // weapons: the ones you own, plus the next one to unlock
     let teaser = false;
     for (const w of WEAPONS) {
@@ -470,7 +480,8 @@ export class Hud {
         .map((gr) => UPGRADES.find((u) => u.id === gr.id)).filter(Boolean).sort((x, y) => eco.cost(x) - eco.cost(y)).slice(0, 2).map((u) => u.group);
       const lvls = Object.values(eco.level).reduce((x, y) => x + y, 0), reach = Math.max(150, eco.earned * 0.6);
       for (const gr of GROUPS) {
-        const vis = gr.id === 'ball' || (gr.id === 'extra' ? lvls >= 3 : gr.id === 'bots' ? eco.has('drill') : eco.level[gr.id] > 0 || next.includes(gr.id));
+        const vis = gr.id === 'ball' || (gr.id === 'extra' ? lvls >= 3 : gr.id === 'bots' ? eco.has('drill') : gr.id === 'shoring' ? g.floor >= 1
+          : eco.level[gr.id] > 0 || next.includes(gr.id));
         show($('grp-' + gr.id), vis);
       }
       let best = null;
@@ -479,7 +490,7 @@ export class Hud {
         const vis = lv > 0 || (close && !eco.locked(u) && eco.cost(u) <= reach) || (u.max === 1 && !u.spec && !u.needs);
         show($('up-' + u.id), vis || !!(u.spec && close));
         // best next buy: the cheapest affordable upgrade for something you own, favouring the weapon in your hand
-        if (vis && eco.canBuy(u) && !u.spec) {
+        if (vis && eco.canBuy(u) && !u.spec && !$('grp-' + u.group).hidden) {
           const score = eco.cost(u) * (u.group === g.weapon ? 0.6 : 1) * (u.max === 1 ? 0.8 : 1);
           if (!best || score < best.score) best = { u, score };
         }

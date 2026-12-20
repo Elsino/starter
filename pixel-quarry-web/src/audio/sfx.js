@@ -386,6 +386,20 @@ export function chimeSound(up = true) {
   [784, 1175].forEach((f, i) => later(i * 80, () => blip('ui', f, 0.22, 'triangle', 0.12, 1)));
 }
 
+/** Pit props. 'place': a hollow wooden knock as the post is wedged in (two taps of a mallet); 'pull': the post
+ *  knocked out (one dull knock and a creak of the rock it held); 'snap': the timber splinters under a falling slab. */
+export function timberSound(kind = 'place') {
+  if (!bus) return;
+  const knock = (f, v, delay = 0) => later(delay, () => { blip('ui', f * vary(), 0.09, 'triangle', v, 0.55); crunch('dig', v * 0.9, 1100 * vary()); });
+  if (kind === 'place') { knock(240, 0.22); knock(300, 0.2, 110); }
+  else if (kind === 'pull') { knock(190, 0.24); later(90, () => blip('boom', 82, 0.4, 'sine', 0.18, 0.7)); }
+  else {
+    crunch('boom', 0.7, 2600 * vary());
+    for (let i = 0; i < 4; i++) later(30 + i * (35 + Math.random() * 30), () => crunch('dig', 0.4 * (1 - i / 5), (1500 + Math.random() * 1200) * vary()));
+    blip('boom', 150, 0.25, 'triangle', 0.16, 0.5);
+  }
+}
+
 /** Armour giving way: a deep boom and ringing metal. Always plays, outside every limit. */
 export function gateSound() {
   if (!bus) return;

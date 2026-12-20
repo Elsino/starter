@@ -104,6 +104,8 @@ h1,h2,.num,button{font-family:"Lilita One",Nunito,system-ui,sans-serif;font-weig
 #toast span{color:var(--mute);font-weight:700;font-size:14px}
 #cannonBtn[hidden]{display:none!important}
 #cannonBtn[aria-pressed=true]{border-color:#7fdcff!important;color:#bfeeff;background:rgba(95,200,255,.16)!important}
+#propBtn[hidden]{display:none!important}
+#propBtn[aria-pressed=true]{border-color:#e0a66a!important;color:#ffd9a8;background:rgba(214,150,80,.18)!important}
 body.placing #stage canvas{cursor:copy}
 #lensBtn[aria-pressed=true]{border-color:var(--gold)!important;color:var(--gold);background:rgba(245,185,58,.14)!important}
 .short{display:none}
@@ -472,6 +474,7 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
     <button id="shopToggle" type="button" title="Upgrades"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6m-6 6 6-6 6 6"/></svg><span>Upgrades</span></button>
     <button id="dropAll" class="wide" type="button" title="Drop every ball you have room for"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="8" r="2.6"/><circle cx="17" cy="8" r="2.6"/><circle cx="12" cy="15" r="2.6"/><path d="M12 20.5v1"/></svg><span class="full">Drop all</span><span class="short">All</span></button>
     <button id="cannonBtn" class="wide" type="button" aria-pressed="false" hidden title="Place cannons (C): tap where one should go, tap it again to remove it"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="7" rx="2.5"/><path d="M10 11v6.5h4V11M12 20.5v1"/></svg><span id="cannonN">0/1</span></button>
+    <button id="propBtn" class="wide" type="button" aria-pressed="false" hidden title="Shoring (P): tap open space under cracking rock to stand a pit prop up, tap a prop to pull it"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4.5h16M6 19.5h12"/><path d="M10 4.5v15h4v-15"/><path d="M10 9h4" opacity=".6"/></svg><span id="propN">0/1</span></button>
     <i class="sep" aria-hidden="true"></i>
     <button id="zoomOut" class="ico" type="button" aria-label="Zoom out" title="Zoom out (−)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M8 10.5h5"/></svg></button>
     <button id="zoomIn" class="ico" type="button" aria-label="Zoom in" title="Zoom in (+)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M8 10.5h5M10.5 8v5"/></svg></button>
@@ -599,6 +602,7 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
     <div class="keys big-keys">
       <kbd>Click</kbd> / hold: use the selected weapon<br>
       <kbd>1</kbd> balls · <kbd>2</kbd> bomb · <kbd>3</kbd> splitter · <kbd>4</kbd> drill · <kbd>5</kbd> laser · <kbd>6</kbd> magnet · <kbd>7</kbd> earthquake<br>
+      <kbd>C</kbd>: place cannons · <kbd>P</kbd>: pit props (shoring, from floor 1)<br>
       <kbd>J</kbd>: journal (goals, museum, stats, rebirth)<br>
       <kbd>Wheel</kbd>: zoom where you point (up to ×10) · <kbd>Z</kbd>: magnifier<br>
       <kbd>Shift</kbd>+<kbd>Wheel</kbd>, <kbd>W</kbd><kbd>S</kbd> or <kbd>Space</kbd>+drag: scroll<br>

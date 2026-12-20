@@ -79,6 +79,14 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
   seal shields it from your balls. A slab that falls into water or lava throws it about. A cannon that rubble
   covers is **buried**: it holds fire (drawn dim with a pick on it) and starts again by itself once it is dug out;
   a buried robot digs itself out
+- **Shoring** (from floor 1): **pit props** are timber posts you stand up in open space (the timber button or P,
+  then tap): a prop wedges in from the rock above down to the rock below (at most 6 blocks tall) and holds up the
+  rock over it, so it splits a ceiling in two, and propped rock eases off (40/s) even after it creaked. Tap a prop
+  to **pull** it: the rock it held takes the load at once (+60 strain) and is tagged controlled, so if it comes down
+  then it pays as a demolition. A slab that lands on a prop snaps it, and a prop whose rock above or below is dug
+  away falls; either way its slot comes back after 10 s. You start with one prop. Upgrades (the Shoring group):
+  **Pit props** (+1 prop and +0.5 blocks of height a level, up to 6), **Rock bolts** (rock strains 6% slower a
+  level, up to 8) and **Demolition** (+10% demolition pay a level, up to 80%)
 - **Liquids**: water and lava fall, slide and flow sideways; water with more water on top is pushed out, so
   pools level out and pour into any tunnel you open. Water on the surface only runs toward the nearest drop it
   can reach (up to 16 blocks along its row), or away from a taller column that pushes it along a flat tunnel,

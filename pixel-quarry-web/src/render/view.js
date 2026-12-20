@@ -636,6 +636,12 @@ const BALL_VERT = /* glsl */`
   uniform float minR;
   out vec2 vQ; out float vDepth; out float vFar; out float vFlash; out float vAux; flat out int vKind;
   void main() {
+    if (int(aBall.w) == 10) {   // a pit prop: a block-wide quad as tall as the post (aBall.z = half its height, field px)
+      float sx = max(1.0, minR * 0.9 / 8.0);              // zoomed far out it is drawn wider, so it never vanishes
+      vQ = position.xy * vec2(8.0 * sx, aBall.z); vKind = 10; vDepth = fract(aBall.w); vFar = sx; vFlash = aVel.x; vAux = aBall.z;
+      gl_Position = projectionMatrix * viewMatrix * vec4(aBall.x + vQ.x, aBall.y + vQ.y, 0.0, 1.0);
+      return;
+    }
     float r = max(aBall.z, minR);
     vFar = clamp(minR / max(aBall.z, 0.01) - 1.0, 0.0, 1.0);   // 1 when drawn at least twice its real size (zoomed far out)
     vFlash = aVel.x; vAux = aVel.y;   // cannons: flash, buried (1)
@@ -649,7 +655,7 @@ const BALL_VERT = /* glsl */`
   }`;
 const BALL_FRAG = /* glsl */`
   precision highp float;
-  in vec2 vQ; in float vDepth; in float vFar; in float vFlash; in float vAux; flat in int vKind; uniform float time; out vec4 outColor;
+  in vec2 vQ; in float vDepth; in float vFar; in float vFlash; in float vAux; flat in int vKind; uniform float time, style; out vec4 outColor;
   // colour that tells a kind apart at a glance: ball, bomb, drill, bomblet, magnet, splitter
   vec3 kindCol(int k) {
     return k == 1 || k == 3 ? vec3(1.0, 0.3, 0.18) : k == 2 ? vec3(0.35, 0.85, 1.0) : k == 4 ? vec3(1.0, 0.35, 0.55)
@@ -702,6 +708,26 @@ const BALL_FRAG = /* glsl */`
       col = vec4(c, a);
       if (col.a < 0.003) discard;
       outColor = col; return;
+    }
+    if (vKind == 10) {                                    // a pit prop: a timber post with a cap board under the rock and a sill
+      // field pixels from the middle of the post (x squeezed back when zoomed far out); cavern style snaps to 2 px art pixels
+      vec2 h = vec2(8.0, vAux), q = vec2(vQ.x / vFar, vQ.y);
+      if (style > 0.5) q = (floor((q + h) / 2.0) + 0.5) * 2.0 - h;
+      float ax = abs(q.x), top = h.y - q.y, bot = q.y + h.y;   // px from the middle, from the top, from the bottom
+      bool cap = top <= 4.0 && ax <= 7.5, sill = bot <= 2.0 && ax <= 6.0, post = ax <= 3.5;
+      if (!(cap || sill || post)) discard;
+      vec3 c;
+      if (cap || sill) {                                  // the boards: darker, lit on top, an outline round them
+        c = vec3(0.5, 0.33, 0.16) * (cap && top <= 2.0 ? 1.15 : 1.0);
+        if (cap ? (ax > 6.0 || top > 3.0) : (ax > 4.5)) c = vec3(0.17, 0.1, 0.05);
+      } else {                                            // the post: lit from the left, a grain line, now and then a knot
+        c = q.x < 0.0 ? vec3(0.66, 0.45, 0.24) : vec3(0.53, 0.35, 0.18);
+        float y = q.y + vDepth * 37.0;
+        if (q.x > 0.0 && q.x < 2.0 && fract(y / 10.0) < 0.25) c = vec3(0.42, 0.27, 0.13);
+        if (q.x < 0.0 && q.x > -2.0 && abs(mod(y, 26.0) - 13.0) < 1.0) c = vec3(0.3, 0.19, 0.1);
+        if (ax > 2.0) c = vec3(0.17, 0.1, 0.05);
+      }
+      outColor = vec4(c, 1.0); return;
     }
     if (vKind == 9) {                                     // a cannon: a steel mount with its barrel pointing down
       int wk = int(vDepth * 8.0 + 0.5);                  // which weapon it fires
@@ -984,7 +1010,7 @@ export class View {
     }
 
     // balls: instanced quads with their own position/velocity attributes
-    const max = game.balls.px.length + 40; // + robots and critters, drawn by the same shader
+    const max = game.balls.px.length + 48; // + props, robots, cannons and critters, drawn by the same shader
     const quad = new THREE.PlaneGeometry(2, 2);
     const bg = new THREE.InstancedBufferGeometry();
     bg.index = quad.index;
@@ -997,7 +1023,7 @@ export class View {
     this.minR = { value: 1 };
     this.ballMesh = new THREE.Mesh(bg, new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3, vertexShader: BALL_VERT, fragmentShader: BALL_FRAG,
-      uniforms: { minR: this.minR, time: this.time }, transparent: true, depthTest: false, depthWrite: false,
+      uniforms: { minR: this.minR, time: this.time, style: this.style }, transparent: true, depthTest: false, depthWrite: false,
     }));
     this.ballMesh.frustumCulled = false;
     this.ballMesh.renderOrder = ORDER.balls;
@@ -1396,6 +1422,8 @@ export class View {
       ba[o] = x; ba[o + 1] = -y; ba[o + 2] = r; ba[o + 3] = kind + ph;
       va[n * 2] = vx; va[n * 2 + 1] = vy; n++;
     };
+    // pit props first (behind everything else): x, y (middle), half the height, a grain phase from the column
+    for (const p of g.props) extra((p.bx + 0.5) * BLOCK, (p.top + p.bot + 1) / 2 * BLOCK, (p.bot - p.top + 1) * BLOCK / 2, 10, (p.bx * 0.618) % 1 * 0.99);
     for (const r of g.bots) extra(r.x, r.y, 8, 6, 0.5);
     for (const c of g.cannons) {
       c.flash = Math.max(0, (c.flash || 0) - dt);

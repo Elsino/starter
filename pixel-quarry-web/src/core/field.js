@@ -84,6 +84,11 @@ export class Field {
     this.splashAt = [];        // where a falling slab splashed into a liquid this step: x, y
     this.tremorHit = new Set(); // blocks the last tremor pushed to FAIL: their cave-in is a tremor's doing
     this.steam = [];           // water that boiled away this step (lava, blasts): x, y
+    // pit props the player stood up (the game keeps the list; this is 1 on every block a prop stands in). Not blocks:
+    // balls, liquids and sand pass them by. They only hold rock up: weak() is false on them, so a prop splits a
+    // ceiling run, and a run that reaches one counts that end as held
+    this.props = new Uint8Array(BW * BH);
+    this.propHits = [];        // prop blocks a falling slab landed on this step (block index): the game snaps those props
   }
 
   /** Rock that can hang as a ceiling (and fall in). */
@@ -92,6 +97,7 @@ export class Field {
   /** Nothing under (bx, by) holds weight: open, falling, or cracked past 60%. */
   weak(bx, by) {
     if (by >= BH) return false;
+    if (this.props[by * BW + bx]) return false; // a pit prop holds it up
     const id = this.block(bx, by);
     if (id === AIR || isFluid(id) || this.loose.has(by * BW + bx)) return true;
     if (!SPAN[id]) return false;
@@ -144,7 +150,7 @@ export class Field {
         }
       }
       // an end hangs free when the block past it is open, falling or loose material; rock (or a find, a node, …) holds it
-      const free = (x) => { const id = this.block(x, r); return id === AIR || isFluid(id) || FALLS[id] || this.loose.has(r * BW + x) ? 1 : 0; };
+      const free = (x) => { const id = this.block(x, r); return this.props[r * BW + x] ? 0 : id === AIR || isFluid(id) || FALLS[id] || this.loose.has(r * BW + x) ? 1 : 0; };
       const ends = free(a - 1) + free(b + 1);
       let cap = ends === 0 ? span : ends === 1 ? Math.max(2, Math.ceil(span / 2)) : 1;
       if (wet) cap = Math.max(1, cap - 1);
@@ -174,6 +180,18 @@ export class Field {
     for (let y = top; y <= bot; y++) for (let x = x0; x <= x1; x++) { cells.push(y * BW + x); span = Math.min(span, this.spanOf(x, y)); }
     const width = x1 - x0 + 1, h = bot - top + 1, cap = Math.round(1.5 * span * width);
     return { kind: FIN, x0, x1, top, bot, h, cap, over: h / cap, cells };
+  }
+
+  /** Does structure s0 touch a pit prop? (a ceiling: a prop past either end, in its row or the row under it; a fin:
+   *  a prop beside it). Propped rock eases off even after it creaked. */
+  propped(s0) {
+    const P = this.props;
+    if (s0.kind === CEILING) {
+      for (let y = s0.r; y <= s0.r + 1 && y < BH; y++) for (let x = s0.a - 1; x <= s0.b + 1; x++) if (P[y * BW + x]) return true;
+      return false;
+    }
+    for (let y = s0.top; y <= s0.bot; y++) if (P[y * BW + s0.x0 - 1] || P[y * BW + s0.x1 + 1]) return true;
+    return false;
   }
 
   /** Writes the renderer's strain code of block k (only when it changes, and only for blocks you have seen). */
@@ -237,7 +255,10 @@ export class Field {
       }
       // time since it was last measured (one tick for a structure that was not followed just before)
       const v0 = v, el = (last && tick - last <= 20 ? tick - last : 1) * dt;
+      // rock that holds eases off below CREAK; once it creaked it stays as it is, unless a pit prop holds it (40/s)
+      const prop = s0.over <= 1 && v > 0 && this.propped(s0);
       if (s0.over > 1) v += Math.min(S.CAP_RATE, (S.BASE + S.SLOPE * (s0.over - 1)) * m) * el;
+      else if (prop) v = Math.max(0, v - S.PROP_DECAY * el);
       else if (v < S.CREAK) v = Math.max(0, v - S.DECAY * el);
       v = Math.min(S.FAIL, v);
       if (v >= S.CREAK && !creak) creak = tick;
@@ -264,7 +285,7 @@ export class Field {
       }
       if (v >= S.FAIL) { this.fail(s0, !ctl, (tick - creak) * dt); continue; }
       // still something to follow: it is straining, or easing off below CREAK (creaked rock that holds stays as it is)
-      if (s0.over > 1 || (v > 0 && v < S.CREAK)) this.watch.add(k);
+      if (s0.over > 1 || (v > 0 && (v < S.CREAK || prop))) this.watch.add(k);
     }
   }
 
@@ -588,7 +609,11 @@ export class Field {
       else if (slab !== undefined) {
         if (!this.mat[this.chunkOf(bx, by).ci]) { this.loose.delete(k); continue; } // its rock is not there (yet): it stays put
         const below = by + 1 < BH ? this.block(bx, by + 1) : BEDROCK;
-        if (below === AIR || isFluid(below)) {
+        if (this.props[k + BW]) {
+          // it lands on a pit prop: the prop takes the blow and snaps (the game takes it away)
+          this.propHits.push(k + BW);
+          this.loose.delete(k); this.land(bx, by, slab); this.wake(bx, by);
+        } else if (below === AIR || isFluid(below)) {
           // the first block of a cave-in to fall into water or lava throws it about (once per cave-in)
           const ev = slab & 255;
           if (isFluid(below) && !this.splashed.has(ev)) {
@@ -863,7 +888,7 @@ export class Field {
 
   clearEvents() {
     this.eventCount = 0; this.blastLog.length = 0; this.drops.length = 0; this.creaks.length = 0; this.landed.length = 0; this.steam.length = 0;
-    this.impacts.length = 0; this.splashAt.length = 0;
+    this.impacts.length = 0; this.splashAt.length = 0; this.propHits.length = 0;
   }
 }
 

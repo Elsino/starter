@@ -13,6 +13,7 @@ export const GROUPS = [
   { id: 'magnet', name: 'Magnets',    desc: 'The prospecting tool: pulled toward the nearest ore, and ore they break pays extra.' },
   { id: 'quake',  name: 'Earthquake', desc: 'Shakes a wide patch of rock where you aim and cracks every block in it. Recharges.' },
   { id: 'bots',   name: 'Auto-miners', desc: 'Little robots that dig on their own, even while you are away.' },
+  { id: 'shoring', name: 'Shoring',   desc: 'Hold the mountain up: pit props stop a cracking ceiling from falling, rock bolts slow the strain, and demolitions pay more.' },
   { id: 'extra',  name: 'Extras',     desc: 'Better rewards and finds.' },
 ];
 
@@ -79,6 +80,11 @@ export const UPGRADES = [
   { id: 'minerPower', group: 'bots', name: 'Robot drills', desc: (l) => `${2 + l}× damage per strike`, base: 3000, growth: 1.8, max: 20, needs: 'miners' },
   { id: 'minerSpeed', group: 'bots', name: 'Robot motors', desc: (l) => `${(1.5 + 0.5 * l).toFixed(1)} strikes per second`, base: 4000, growth: 1.9, max: 12, needs: 'miners' },
 
+  // shoring: buyable once floor 1 is open (needsFloor). Props are placed with the Shoring button (key P)
+  { id: 'props',      group: 'shoring', name: 'Pit props',  desc: (l) => `${1 + l} prop${l ? 's' : ''}, up to ${6 + Math.floor(l / 2)} blocks tall`, base: 1500, growth: 2.2, max: 6, needsFloor: 1 },
+  { id: 'bolts',      group: 'shoring', name: 'Rock bolts', desc: (l) => l ? `Rock strains ${6 * l}% slower` : 'Rock strains at full speed', base: 2500, growth: 1.8, max: 8, needsFloor: 1 },
+  { id: 'demolition', group: 'shoring', name: 'Demolition', desc: (l) => `Demolitions pay ${30 + 10 * l}% of the rock that falls`, base: 4000, growth: 1.9, max: 5, needsFloor: 1 },
+
   { id: 'oreluck',    group: 'extra', name: 'Ore luck',     desc: (l) => `Ore worth ×${(1 + 0.15 * l).toFixed(2)}`,     base: 900,  growth: 1.7,  max: 30 },
   { id: 'prospector', group: 'extra', name: 'Prospector',   desc: (l) => `All blocks worth ×${(1 + 0.1 * l).toFixed(1)}`, base: 1200, growth: 1.75, max: 30 },
   { id: 'treasure',   group: 'extra', name: 'Treasure hunter', desc: (l) => `Chests pay ×${(1 + 0.5 * l).toFixed(1)}`, base: 1000, growth: 1.9,  max: 15 },
@@ -104,12 +110,14 @@ export class Economy {
     this.level = Object.fromEntries(UPGRADES.map((u) => [u.id, 0]));
     this.value = new Float32Array(256); // coins per broken block near the surface, by material
     this.mul = 1;                       // damage multiplier right now (2 during a crystal frenzy)
+    this.floor = 0;                     // floors open so far (the game keeps it up to date): shoring needs floor 1
     this.recompute();
   }
 
   cost(u) { return Math.round(u.base * u.growth ** this.level[u.id]); }
   /** Why an upgrade can't be bought yet ('' if only coins are missing, or nothing). */
   lockReason(u) {
+    if (u.needsFloor && this.floor < u.needsFloor) return `Open floor ${u.needsFloor} first`;
     if (u.needs && this.level[u.needs] < 1) return `Unlock ${BY_ID[u.needs].name.replace('Unlock ', '')} first`;
     if (u.excl && this.level[u.excl] > 0) return 'You chose the other path';
     if (u.req && this.level[u.req[0]] < u.req[1]) return `Needs ${BY_ID[u.req[0]].name} level ${u.req[1]}`;
@@ -176,6 +184,9 @@ export class Economy {
     this.minerRate = 1.5 + 0.5 * L.minerSpeed;
     // extras
     this.frenzyTime = 8 + 2 * L.frenzy;
+    // shoring
+    this.props = 1 + L.props;                      // props you can have standing at once
+    this.propHeight = 6 + Math.floor(L.props / 2); // tallest prop, in blocks
     this.chestMul = (1 + 0.5 * L.treasure) * M.value;
     const ore = (1 + 0.15 * L.oreluck) * M.oreMul, all = (1 + 0.1 * L.prospector) * M.value;
     for (let i = 0; i < 256; i++) this.value[i] = VALUE[i] * all * (isOre(i) ? ore : M.plainMul);

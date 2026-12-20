@@ -23,6 +23,9 @@ export const TREMOR_SHOCK = 35;      // strain a tremor adds to every structure 
 export const NODE_SHOCK = 40;        // strain a node breaking adds to its band
 export const IMPACT_CAP = 0.15;      // share of a seal's or gate's pool one cave-in can knock off
 export const ACTIVE_SECS = 60;       // how long the player counts as active after an input (tremors only then)
+export const PROP_WAIT = 10;         // seconds before a prop the mountain broke can be stood up again
+export const PROP_PULL = 60;         // strain a pulled prop leaves on the rock it held (and it is tagged controlled)
+export const PROP_FLOOR = 1;         // props can be placed once this many floors are open
 
 export class Game {
   /** opts: mods (economy modifiers), limit (seconds, for a daily challenge), startCoins */
@@ -72,6 +75,11 @@ export class Game {
     this.seals = [];       // armed seals by floor index: { hp, max, wear } (a seal floor arms once its needs are met)
     this.cannons = [];     // launchers the player placed: { x, y, w (weapon), t (seconds to the next shot), buried }
     this.cannonChk = 0;    // seconds to the next look at whether cannons are buried (2 Hz)
+    // pit props: timber posts the player stands up in open space, from the rock above down to the floor below.
+    // { bx, top, bot } (block column, first and last block row). Mirrored into field.props
+    this.props = [];
+    this.propWait = [];    // seconds left before each prop the mountain broke can be placed again
+    this.propChk = 0;      // seconds to the next look at whether props still have rock above and below them (2 Hz)
     // the band's climax. stab[k]: how steady band k is, 1 (untouched) .. 0 (hollowed out, nodes broken); the
     // interface sets activeT (seconds) on every input, and tremors only come while it is above 0
     this.stab = [];
@@ -104,6 +112,105 @@ export class Game {
     if (!CANNON_WEAPONS.includes(weapon)) weapon = 'ball';
     this.cannons.push({ x: (bx + 0.5) * BLOCK, y: (by + 0.5) * BLOCK, w: weapon, t: 0.3 });
     return 'placed';
+  }
+
+  /** The prop standing at field point (x, y) (a little leeway around its post, for fingers), or -1. */
+  propAt(x, y) {
+    return this.props.findIndex((p) => Math.abs((p.bx + 0.5) * BLOCK - x) < 12 && y >= p.top * BLOCK - 8 && y < (p.bot + 1) * BLOCK + 8);
+  }
+
+  /** Writes prop p into field.props (on) or takes it out, and has the rock it touches measured again. */
+  markProp(p, on) {
+    const f = this.field;
+    for (let y = p.top; y <= p.bot; y++) f.props[y * BW + p.bx] = on ? 1 : 0;
+    for (let x = p.bx - 1; x <= p.bx + 1; x++) if (x >= 0 && x < BW && p.top > 0) f.watchAdd((p.top - 1) * BW + x);
+    for (let y = p.top; y <= p.bot; y++) for (const x of [p.bx - 1, p.bx + 1]) f.watchAdd(y * BW + x);
+  }
+
+  /** Taps with the Shoring tool at field point (x, y): pulls the prop there, or stands a new one up in the open
+   *  block tapped, from the first solid block above it down to the first solid block below. Returns 'placed',
+   *  'pulled', 'locked' (floor 1 is not open yet), 'full', 'wait' (a broken prop's slot is not free yet), 'tall'
+   *  (more than eco.propHeight blocks), 'blocked' (not open there) or 'unseen' (in the fog). */
+  toggleProp(x, y) {
+    const i = this.propAt(x, y);
+    if (i >= 0) { this.pullProp(i); return 'pulled'; }
+    if (this.floor < PROP_FLOOR) return 'locked';
+    const f = this.field, eco = this.eco;
+    const bx = Math.floor(x / BLOCK), by = Math.floor(y / BLOCK);
+    if (bx < 1 || bx > BW - 2 || by < 1 || by > BH - 2) return 'blocked';
+    if (!f.seen[by * BW + bx]) return 'unseen';
+    const open = (yy) => yy >= 0 && yy < BH && f.ready[f.chunkOf(bx, yy).ci] && !SOLID[f.block(bx, yy)] && !f.loose.has(yy * BW + bx) && !f.props[yy * BW + bx];
+    if (!open(by)) return 'blocked';
+    if (this.props.length + this.propWait.length >= eco.props) return this.propWait.length ? 'wait' : 'full';
+    const most = eco.propHeight;
+    let top = by, bot = by;
+    while (bot - top < most && open(top - 1)) top--;
+    while (bot - top < most && open(bot + 1)) bot++;
+    // it has to wedge between solid rock above and below, within its height
+    if (bot - top + 1 > most || !this.propHolds(bx, top - 1) || !this.propHolds(bx, bot + 1)) return 'tall';
+    const p = { bx, top, bot };
+    this.props.push(p);
+    this.markProp(p, true);
+    this.stats.props = (this.stats.props || 0) + 1;
+    this.notices.push({ type: 'prop', x: (bx + 0.5) * BLOCK, y: (top + bot + 1) / 2 * BLOCK, n: bot - top + 1 });
+    return 'placed';
+  }
+
+  /** Can a prop's head or foot rest on block (bx, by)? Solid ground that is not falling. */
+  propHolds(bx, by) {
+    const f = this.field;
+    return by >= 0 && by < BH && !!f.ready[f.chunkOf(bx, by).ci] && !!SOLID[f.block(bx, by)] && !f.loose.has(by * BW + bx);
+  }
+
+  /** The player pulls prop i: the rock it held takes the load at once (PROP_PULL more strain, at most SHOCK_CAP)
+   *  and is tagged controlled, so if it comes down now it is a demolition. */
+  pullProp(i) {
+    const f = this.field, [p] = this.props.splice(i, 1);
+    this.markProp(p, false);
+    if (p.top > 0) {
+      const s = f.classify((p.top - 1) * BW + p.bx);
+      if (s) {
+        let v = 0;
+        for (const c of s.cells) v = Math.max(v, f.strain[c]);
+        v = Math.min(STRAIN.SHOCK_CAP, v + PROP_PULL);
+        for (const c of s.cells) { f.strain[c] = v; f.ctl.set(c, STRAIN.CTL_TICKS); f.watchAdd(c); }
+      }
+    }
+    this.notices.push({ type: 'propPull', x: (p.bx + 0.5) * BLOCK, y: (p.top + p.bot + 1) / 2 * BLOCK });
+  }
+
+  /** The mountain breaks prop i (a slab landed on it, or the rock at its head or foot is gone): it is taken away,
+   *  and its slot comes back after PROP_WAIT seconds. */
+  snapProp(i) {
+    const [p] = this.props.splice(i, 1);
+    this.markProp(p, false);
+    this.propWait.push(PROP_WAIT);
+    this.stats.propSnaps = (this.stats.propSnaps || 0) + 1;
+    this.notices.push({ type: 'propSnap', x: (p.bx + 0.5) * BLOCK, y: (p.top + p.bot + 1) / 2 * BLOCK, wait: PROP_WAIT });
+  }
+
+  /** Props: slots of broken ones free up again, props a slab landed on snap, and (twice a second) a prop whose
+   *  rock above or below is gone falls away. */
+  stepProps(dt) {
+    const w = this.propWait;
+    for (let i = w.length - 1; i >= 0; i--) if ((w[i] -= dt) <= 0) w.splice(i, 1);
+    if (!this.props.length) return;
+    if ((this.propChk -= dt) > 0) return;
+    this.propChk = 0.5;
+    for (let i = this.props.length - 1; i >= 0; i--) {
+      const p = this.props[i];
+      if (!this.propHolds(p.bx, p.top - 1) || !this.propHolds(p.bx, p.bot + 1)) this.snapProp(i);
+    }
+  }
+
+  /** Props that falling slabs landed on this step (field.propHits) snap. */
+  propHits() {
+    const f = this.field, hits = f.propHits;
+    for (const k of hits) {
+      const bx = k % BW, by = (k / BW) | 0, i = this.props.findIndex((p) => p.bx === bx && by >= p.top && by <= p.bot);
+      if (i >= 0) this.snapProp(i);
+    }
+    hits.length = 0;
   }
 
   /** Cannons reload and fire straight down; a shot costs what the weapon costs. */
@@ -257,6 +364,7 @@ export class Game {
       this.openFloor(this.floor++);
     }
     if (this.floor >= FLOORS.length) this.floorPct = 1;
+    this.eco.floor = this.floor; // shoring upgrades open with floor 1
     let above = 1;
     if (this.floor > 0) { above = this.bandOpen(this.floor - 1); this.bandBonus(this.floor - 1, above); }
     // how steady the bands being dug are: hollowing a band out past 30% and breaking its nodes shakes it loose
@@ -713,6 +821,7 @@ export class Game {
     }
     this.stepBots(dt);
     this.stepCannons(dt);
+    this.stepProps(dt);
     this.stepCritters(dt);
     // falling sand and flowing liquids, 20 times a second
     this.settleAcc += dt;
@@ -722,6 +831,7 @@ export class Game {
       f.strainStep(this.rand, this.strainMul, 80);
       this.caveIns();
       f.settle();
+      this.propHits();
       this.takeImpacts();
       if (f.splashAt.length) { this.notices.push({ type: 'slabSplash', pts: f.splashAt.slice(0, 8) }); f.splashAt.length = 0; }
       if (f.landed.length) { this.notices.push({ type: 'rubble', pts: f.landed.slice(0, 24) }); f.landed.length = 0; }
@@ -852,7 +962,7 @@ export class Game {
     return {
       version: 3, seed: this.seed, time: this.time, wonAt: this.wonAt, eco: this.eco.toJSON(), mined: f.mined, deepest: f.deepest, weapon: this.weapon,
       floor: this.floor, cannons: this.cannons.map((c) => ({ x: c.x, y: c.y, w: c.w, ...(c.buried ? { b: 1 } : {}) })), tremor: { band: this.tremor.band, t: this.tremor.t, warn: this.tremor.warn }, gates: this.gates.map((g) => g.hp), seals: this.sealsSave(), stats: this.stats, goals: this.goals, income: this.income, income5: this.income5, bonus: this.bonus, active: [...f.active], loose: [...f.loose], caveSeq: f.caveSeq,
-      strain: this.strainSave(), watch: [...f.watch], chunks, seen: this.seenRuns(),
+      strain: this.strainSave(), watch: [...f.watch], props: this.props.map((p) => [p.bx, p.top, p.bot]), chunks, seen: this.seenRuns(),
     };
   }
 
@@ -897,6 +1007,7 @@ export class Game {
       else { this.gen.openSeals.add(fl.row); this.field.openSeal(fl.row, true); } // chunks generated before the restore
     }
     this.floor = Math.min(upTo, FLOORS.length);
+    this.eco.floor = this.floor;
     if (Array.isArray(save.cannons)) this.cannons = save.cannons.slice(0, 4).map((c) => ({ x: +c.x || 0, y: +c.y || 0, w: CANNON_WEAPONS.includes(c.w) ? c.w : 'ball', t: 1, buried: !!c.b }));
     // the tremor clock of the band in its climax (older saves have none: it starts over)
     const tr = save.tremor;
@@ -924,6 +1035,16 @@ export class Game {
       if (this.field.watch.size < 4000) this.field.watch.add(e[0]); // measured again (and shown) on the next steps
     }
     if (Array.isArray(save.watch)) for (const k of save.watch) if (okK(k) && this.field.watch.size < 4000) this.field.watch.add(k);
+    // pit props (older saves have none): [column, top row, bottom row], each checked for sense
+    this.props = [];
+    if (Array.isArray(save.props)) for (const e of save.props) {
+      if (!Array.isArray(e) || this.props.length >= this.eco.props) continue;
+      const [bx, top, bot] = e;
+      if (![bx, top, bot].every(Number.isInteger) || bx < 1 || bx > BW - 2 || top < 1 || bot > BH - 2 || bot < top || bot - top >= this.eco.propHeight) continue;
+      if (this.props.some((p) => p.bx === bx && p.top <= bot && top <= p.bot)) continue;
+      const p = { bx, top, bot };
+      this.props.push(p); this.markProp(p, true);
+    }
     // an armed seal comes back with the health it had (a save from before seals could be broken arms on the next
     // floor check if its floor is ready, at full health)
     const sk = this.floor, sealHp = save.seals && save.seals[sk];

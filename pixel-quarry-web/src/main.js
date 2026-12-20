@@ -1,12 +1,12 @@
 // Boot: wires the game, the three.js view, the HTML interface and input together.
 import { DT, W, H } from './config.js';
-import { Game, CANNON_WEAPONS, ACTIVE_SECS } from './core/game.js';
+import { Game, CANNON_WEAPONS, ACTIVE_SECS, PROP_FLOOR } from './core/game.js';
 import { View } from './render/view.js';
 import { Hud } from './ui/hud.js';
 import { startAudio, frameSounds, buySound, boomSound, caveInSound, clickSound, setMuted, isMuted, suspendAudio, setMusicDepth, setMusicLayer, outputLevel,
   critSound, drillSound, bombDropSound, chestSound, crystalSound, comboSound, setLaserHum, laserWobble,
   splitSound, splashSound, slideSound, critterSound, relicSound, goalSound, achievementSound, quakeSound, gateSound, sealSound,
-  creakSound, demolishSound, tremorSound, clangSound, chimeSound } from './audio/sfx.js';
+  creakSound, demolishSound, tremorSound, clangSound, chimeSound, timberSound } from './audio/sfx.js';
 import { loadSettings, saveSettings, applyAudio, SettingsUI } from './ui/settings.js';
 import { saveGame, loadGame, deleteSave, within, exportSave, importSave, claimSaveLock } from './save/save.js';
 import { isOre, GOLD, DIAMOND, GATES, LAYERS, WORLD, layerAt, kmAt } from './core/materials.js';
@@ -76,26 +76,55 @@ async function start(hotData = {}) {
     log(WEAPONS.includes(id) ? 'weapon_unlocked' : 'upgrade_purchased', { upgrade: id, level: game.eco.level[id] });
     // a new weapon is picked right away
     if (WEAPONS.includes(id)) { game.weapon = id; hud.toast(`${WEAPON_NAMES[id]} unlocked`, `Selected. Tap the ground to use it; switch with the weapon bar or keys 1–${WEAPONS.length}`, 4); }
-    if (id === 'cannon') setPlacing(true);
+    if (id === 'cannon') setPlacing('cannon');
     if (id === 'miners' && game.eco.level.miners === 1) hud.toast('Your first robot', 'It digs on its own, and keeps digging while you are away', 4);
   }, selectWeapon);
-  // cannon placing mode: taps put down (or take away) a cannon that fires the selected weapon
-  let placing = false;
-  const cannonBtn = document.getElementById('cannonBtn');
-  const setPlacing = (on) => {
-    placing = on && game.eco.cannons > 0;
-    cannonBtn.setAttribute('aria-pressed', String(placing));
-    document.body.classList.toggle('placing', placing);
-    if (placing) hud.toast('Place cannons', `Tap where a cannon should go: it fires your selected weapon (${WEAPON_NAMES[CANNON_WEAPONS.includes(game.weapon) ? game.weapon : 'ball'].toLowerCase()}) straight down. Tap a cannon to remove it`, 4);
+  // placing mode: 'cannon' (taps put down or take away a cannon that fires the selected weapon), 'prop' (taps stand
+  // up or pull a pit prop) or null (taps use the weapon)
+  let placing = null;
+  const cannonBtn = document.getElementById('cannonBtn'), propBtn = document.getElementById('propBtn');
+  const setPlacing = (mode) => {
+    if (mode === 'cannon' && !(game.eco.cannons > 0)) mode = null;
+    if (mode === 'prop' && game.floor < PROP_FLOOR) mode = null;
+    placing = mode || null;
+    cannonBtn.setAttribute('aria-pressed', String(placing === 'cannon'));
+    propBtn.setAttribute('aria-pressed', String(placing === 'prop'));
+    document.body.classList.toggle('placing', !!placing);
+    if (placing === 'cannon') hud.toast('Place cannons', `Tap where a cannon should go: it fires your selected weapon (${WEAPON_NAMES[CANNON_WEAPONS.includes(game.weapon) ? game.weapon : 'ball'].toLowerCase()}) straight down. Tap a cannon to remove it`, 4);
+    else if (placing === 'prop') {
+      const first = firstTip('pq-tip-prop');
+      hud.toast('Shoring', first ? 'Tap open space under cracking rock: a pit prop holds it up. Tap a prop to pull it: rock that falls then pays as a demolition'
+        : `Tap open space to stand a prop up (${game.props.length}/${game.eco.props}), or tap a prop to pull it`, first ? 7 : 3);
+    }
   };
-  cannonBtn.addEventListener('click', () => setPlacing(!placing));
+  const togglePlacing = (mode) => {
+    if (mode === 'prop' && placing !== 'prop' && game.floor < PROP_FLOOR) { hud.toast('Shoring is locked', `Pit props open with floor ${PROP_FLOOR}`, 2.5); return; }
+    setPlacing(placing === mode ? null : mode);
+  };
+  cannonBtn.addEventListener('click', () => togglePlacing('cannon'));
+  propBtn.addEventListener('click', () => togglePlacing('prop'));
+  const placeProp = (sx, sy) => {
+    const [x, y] = view.toField(sx, sy), eco = game.eco;
+    const r = game.toggleProp(x, y);
+    if (r === 'placed') { if (game.props.length >= eco.props) setPlacing(null); }
+    else if (r === 'pulled') { /* the 'propPull' notice plays it */ }
+    else {
+      clickSound();
+      if (r === 'full') hud.toast('All props placed', 'Tap one to pull it out, or buy more with Pit props in the Shoring upgrades', 3);
+      else if (r === 'wait') hud.toast('A prop is being cut', `The mountain broke one: you can stand it up again in ${Math.ceil(Math.max(...game.propWait))} s`, 2.5);
+      else if (r === 'tall') hud.toast('Too tall', `A prop reaches at most ${eco.propHeight} blocks, from rock above to rock below`, 2.5);
+      else if (r === 'unseen') hud.toast('Too dark there', 'Props go where you can see', 2);
+      else if (r === 'locked') hud.toast('Shoring is locked', `Open floor ${PROP_FLOOR} first`, 2.5);
+      else hud.toast('No room there', 'A prop stands in open space, under rock', 2);
+    }
+  };
   const placeCannon = (sx, sy) => {
     const [x, y] = view.toField(sx, sy);
     const r = game.toggleCannon(x, y);
     clickSound();
     if (r === 'full') hud.toast('All cannons placed', 'Tap one to move it, or buy more in the Cannons upgrades', 2.5);
     else if (r === 'blocked') hud.toast('No room there', 'Cannons need an open spot', 2);
-    else if (r === 'placed' && game.cannons.length >= game.eco.cannons) setPlacing(false);
+    else if (r === 'placed' && game.cannons.length >= game.eco.cannons) setPlacing(null);
   };
   /** Uses the selected weapon at screen x, with its sound. */
   const useWeapon = (sx) => {
@@ -228,7 +257,7 @@ async function start(hotData = {}) {
     if (e.pointerType === 'mouse') hover = { x, y }; else lensAt = { x, y };
     pointers.set(e.pointerId, { x, y });
     if (e.pointerType === 'mouse' && (e.button !== 0 || keys.has('Space'))) { pan = { x, y, camX: view.camX, camY: view.camY }; return; }
-    if (placing && pointers.size === 1) { if (running) placeCannon(x, y); return; }
+    if (placing && pointers.size === 1) { if (running) (placing === 'prop' ? placeProp : placeCannon)(x, y); return; }
     // tap-to-toggle (accessibility): a tap while the stream is running stops it
     if (settings.tapToggle && dropping?.latch && pointers.size === 1) { dropping = null; return; }
     // every press drops a ball right away (a quick tap can end before the next frame),
@@ -282,7 +311,8 @@ async function start(hotData = {}) {
     keys.add(e.code);
     if (e.code === 'Space') e.preventDefault();
     if (e.code === 'KeyZ') toggleLens();
-    if (e.code === 'KeyC' && started && !anyWindow()) setPlacing(!placing);
+    if (e.code === 'KeyC' && started && !anyWindow()) togglePlacing('cannon');
+    if (e.code === 'KeyP' && started && !anyWindow()) togglePlacing('prop');
     if (e.code === 'Equal' || e.code === 'NumpadAdd') view.setZoom(view.zoom * 1.25);
     if (e.code === 'Minus' || e.code === 'NumpadSubtract') view.setZoom(view.zoom / 1.25);
     if (e.code === 'KeyF') { view.zoom = view.fitWidth(); view.clampCamera(); }
@@ -501,6 +531,7 @@ async function start(hotData = {}) {
   const coinChip = document.getElementById('coinChip'), digHint = document.getElementById('digHint');
   let popWait = 0, drillWait = 0, splitWait = 0, splashWait = 0, slideWait = 0, buzzWait = 0, caveWait = 0, creakWait = 0, clangWait = 0, lastMoved = 0;
   let buriedTold = false; // the 'cannon buried' toast shows once a session
+  let shoringTold = false; // the 'shoring unlocked' tip: once, after floor 1 opens
   const groansTip = () => hud.toast('The floor groans', 'Tremors until you break the seal: every so often the whole floor shakes, and rock that glows red gives way', 6);
   const onScreen = (x, y) => {
     const sx = (x - view.camX) * view.zoom + view.w / 2, sy = (y - view.camY) * view.zoom + view.h / 2;
@@ -786,6 +817,15 @@ async function start(hotData = {}) {
       } else if (n.type === 'buried' || n.type === 'unburied') {
         if (p || n.type === 'buried') chimeSound(n.type === 'unburied');
         if (n.type === 'buried' && !buriedTold) { buriedTold = true; hud.toast('Cannon buried: dig it out', 'It holds fire while rock covers it, and starts again by itself once it is clear', 4); }
+      } else if (n.type === 'prop' || n.type === 'propPull' || n.type === 'propSnap') {
+        // pit props: wedged in with a knock, knocked out, or splintered by the mountain (a slab, or its rock gone)
+        timberSound(n.type === 'prop' ? 'place' : n.type === 'propPull' ? 'pull' : 'snap');
+        if (view.particles) view.burst(n.x, n.y, [0.62, 0.45, 0.26], n.type === 'propSnap' ? 16 : 6, true);
+        if (n.type === 'propSnap') {
+          if (p && buzzWait <= 0) { buzz([20, 20, 40]); buzzWait = 0.2; }
+          if (p && settings.popups) popups.spawn(p[0], p[1], 'Prop snapped!', 'cavein');
+          if (hud.toastTimer <= 0 && firstTip('pq-tip-snap')) hud.toast('Prop snapped', `Falling rock broke it. You can stand it up again in ${n.wait} s`, 4);
+        }
       } else if (n.type === 'slabSplash') {
         if (splashWait <= 0) { splashSound(false); splashWait = 0.12; }
         if (view.particles) for (let k = 0; k < n.pts.length; k += 2) view.burst(n.pts[k], n.pts[k + 1] - 8, [0.55, 0.75, 1.0], 12, true);
@@ -802,6 +842,11 @@ async function start(hotData = {}) {
     game.notices.length = 0;
     // first seconds of a new dig: show where to tap until the first ball falls
     const hint = running && !daily && game.eco.balls === 0 && !placing;
+    // shoring opens with floor 1: said once, when nothing else is being said
+    if (running && !shoringTold && game.floor >= PROP_FLOOR && hud.toastTimer <= 0) {
+      shoringTold = true;
+      if (firstTip('pq-tip-shoring')) hud.toast('Shoring unlocked', 'Pit props hold up cracking rock: press the timber button (P), then tap open space under it. More in the Shoring upgrades', 6);
+    }
     if (digHint.hidden === hint) digHint.hidden = !hint;
     if (hint) { const sx = view.w / 2, sy = Math.max(140, (150 - view.camY) * view.zoom + view.h / 2 - 70); digHint.style.left = sx + 'px'; digHint.style.top = sy + 'px'; }
     if (running && f.blastLog.length) { boomSound(f.blastLog.length / 3); if (buzzWait <= 0) { buzz(20); buzzWait = 0.15; } }
