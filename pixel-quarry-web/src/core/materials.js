@@ -2,6 +2,8 @@
 export const AIR = 0, GRASS = 1, TOPSOIL = 2, CLAY = 3, STONE = 4, DEEP = 5, MAGMA = 6;
 export const SAND = 7, GRAVEL = 8;            // fall when nothing holds them up
 export const RUBBLE = 9;                      // what a cave-in leaves: loose broken rock, quick to dig out again
+// rubble keeps the toughness of the rock it broke from, so a deep cave-in costs real rework (RUBBLE is the soil tier)
+export const CLAY_RUBBLE = 17, STONE_RUBBLE = 18, DEEP_RUBBLE = 19, MAGMA_RUBBLE = 20;
 export const COPPER = 10, SILVER = 11, GOLD = 12, DIAMOND = 13;
 export const WATER = 15, LAVA = 16;           // liquids: they flow, balls pass through them
 export const TNT = 21, CHEST = 22, CRYSTAL = 23;
@@ -26,6 +28,11 @@ const defs = [
   [SAND,    'Sand',               1,   0.3,  1,  0xd8b878],
   [GRAVEL,  'Gravel',             2,   0.6,  1,  0x8a8378],
   [RUBBLE,  'Rubble',             1,   0.1,  1,  0x5e544b],
+  // tiered rubble: the host rock's colour darkened 35 percent; never more value per hit than the host rock
+  [CLAY_RUBBLE,  'Clay rubble',   1,   0.15,  1, 0x6d3a22],
+  [STONE_RUBBLE, 'Upper mantle rubble', 2,   0.375, 1, 0x454b58],
+  [DEEP_RUBBLE,  'Lower mantle rubble', 7,   0.9,   2, 0x173430],
+  [MAGMA_RUBBLE, 'Iron slag',     15,  2.25,  2, 0x5b2612],
   [WATER,   'Water',              1,   0,    0,  0x2f7fd0],
   [LAVA,    'Lava',               1,   0,    0,  0xff5a10],
   [FOSSIL,  'Fossil',             8,   3,    1,  0xd8cfb8],
@@ -53,7 +60,14 @@ for (const [id, name, hp, value, hard, color] of defs) {
 }
 export const isOre = (id) => id >= COPPER && id <= DIAMOND;
 export const isFluid = (id) => id === WATER || id === LAVA;
-export const FALLS = new Uint8Array(256); FALLS[SAND] = 1; FALLS[GRAVEL] = 1; FALLS[RUBBLE] = 1;
+/** Rubble of every tier: what a cave-in leaves. It falls, and slides off steep heaps. */
+export const isRubble = (id) => id === RUBBLE || (id >= CLAY_RUBBLE && id <= MAGMA_RUBBLE);
+export const FALLS = new Uint8Array(256); FALLS[SAND] = 1; FALLS[GRAVEL] = 1;
+for (let id = 0; id < 256; id++) if (isRubble(id)) FALLS[id] = 1;
+/** The rubble a falling slab of rock turns into when it lands (0: it does not turn into rubble). */
+export const RUBBLE_OF = new Uint8Array(256);
+RUBBLE_OF[GRASS] = RUBBLE; RUBBLE_OF[TOPSOIL] = RUBBLE; RUBBLE_OF[CLAY] = CLAY_RUBBLE;
+RUBBLE_OF[STONE] = STONE_RUBBLE; RUBBLE_OF[DEEP] = DEEP_RUBBLE; RUBBLE_OF[MAGMA] = MAGMA_RUBBLE;
 /** Cave-ins: the widest gap (in blocks) a ceiling of this rock spans before it falls in. 0 = never falls. */
 export const SPAN = new Uint8Array(256);
 SPAN[GRASS] = 3; SPAN[TOPSOIL] = 3; SPAN[CLAY] = 4; SPAN[STONE] = 5; SPAN[DEEP] = 6; SPAN[MAGMA] = 5;

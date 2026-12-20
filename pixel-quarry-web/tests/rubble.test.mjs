@@ -1,0 +1,182 @@
+// Rubble tiers and slab plumbing: a falling slab carries its cave-in's flags, lands as the rubble of its own rock,
+// and rubble heaps slide into slopes of about 45-60 degrees.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { newGame } from './helpers.mjs';
+import { Game } from '../src/core/game.js';
+import { looseFlags, looseFell, LOOSE_WILD } from '../src/core/field.js';
+import {
+  AIR, GRASS, TOPSOIL, CLAY, STONE, DEEP, MAGMA, GOLD, WATER, RUBBLE, CLAY_RUBBLE, STONE_RUBBLE, DEEP_RUBBLE, MAGMA_RUBBLE,
+  RUBBLE_OF, FALLS, HP, VALUE, HARDNESS, isRubble, blockHp,
+} from '../src/core/materials.js';
+import { BW, BLOCK } from '../src/config.js';
+
+const X0 = 20, X1 = 100, Y0 = 140, Y1 = 175;
+
+/** A game with a closed box of air walled in stone: rows Y0..Y1, columns X0..X1 (walls included). */
+function box(seed = 5) {
+  const g = newGame(seed), f = g.field;
+  for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) {
+    const wall = y === Y0 || y === Y1 || x === X0 || x === X1;
+    f.setBlock(x, y, wall ? STONE : AIR, wall ? 100 : 0);
+  }
+  f.active.clear(); f.loose.clear(); f.stress.clear();
+  return g;
+}
+
+/** Runs the 20 Hz physics (old cave-in rule plus settle) until nothing moves. */
+function settleAll(g, max = 3000) {
+  const f = g.field;
+  for (let t = 0; t < max; t++) {
+    f.collapse(g.rand); f.settle();
+    if (!f.active.size && !f.stress.size && !f.loose.size) return t;
+  }
+  return max;
+}
+
+/** Column heights of the heap on the box floor. */
+function heights(f) {
+  const h = [];
+  for (let x = X0 + 1; x < X1; x++) { let c = 0; for (let y = Y1 - 1; y > Y0 && f.block(x, y) !== AIR; y--) c++; h.push(c); }
+  return h;
+}
+
+test('the rubble tiers: ids, falling, tier table, and never more value per hit than the host rock', () => {
+  for (const [host, rub] of [[GRASS, RUBBLE], [TOPSOIL, RUBBLE], [CLAY, CLAY_RUBBLE], [STONE, STONE_RUBBLE], [DEEP, DEEP_RUBBLE], [MAGMA, MAGMA_RUBBLE]]) {
+    assert.equal(RUBBLE_OF[host], rub);
+    assert.ok(isRubble(rub) && FALLS[rub], `rubble ${rub} falls`);
+    assert.ok(rub < 128, 'fits the fog encoding');
+    assert.ok(VALUE[rub] / HP[rub] <= VALUE[host] / HP[host] + 1e-9, `rubble ${rub} pays at most what its host pays per hit`);
+  }
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  assert.deepEqual([CLAY_RUBBLE, STONE_RUBBLE, DEEP_RUBBLE, MAGMA_RUBBLE].map((id) => [HP[id], r3(VALUE[id]), HARDNESS[id]]),
+    [[1, 0.15, 1], [2, 0.375, 1], [7, 0.9, 2], [15, 2.25, 2]]);
+  assert.equal(HP[RUBBLE], 1); assert.ok(Math.abs(VALUE[RUBBLE] - 0.1) < 1e-6);
+  assert.ok(!isRubble(STONE) && !isRubble(GOLD) && !isRubble(16) && !isRubble(21));
+});
+
+test('a slab block lands as the rubble of its own rock: full health when wild, 60% when controlled; finds land whole', () => {
+  const g = box(), f = g.field;
+  const cases = [[GRASS, RUBBLE], [TOPSOIL, RUBBLE], [CLAY, CLAY_RUBBLE], [STONE, STONE_RUBBLE], [DEEP, DEEP_RUBBLE], [MAGMA, MAGMA_RUBBLE], [GOLD, GOLD]];
+  cases.forEach(([id], i) => {
+    for (const [j, wild] of [[0, true], [1, false]]) {
+      const x = X0 + 2 + i * 4 + j * 2, y = Y0 + 3;
+      f.setBlock(x, y, id, blockHp(id, y * BLOCK + 8) - 1);
+      f.loose.set(y * BW + x, looseFlags(7, wild)); f.active.add(y * BW + x);
+    }
+  });
+  settleAll(g);
+  const yl = Y1 - 1, yc = yl * BLOCK + BLOCK / 2;
+  cases.forEach(([id, rub], i) => {
+    for (const [j, wild] of [[0, true], [1, false]]) {
+      const x = X0 + 2 + i * 4 + j * 2, c = f.chunkOf(x, yl);
+      assert.equal(f.block(x, yl), rub, `${id} lands as ${rub}`);
+      const hp = f.hp[c.ci][c.bi];
+      if (id === GOLD) assert.equal(hp, blockHp(GOLD, (Y0 + 3) * BLOCK + 8) - 1, 'a find keeps its health');
+      else assert.equal(hp, Math.max(1, Math.round(blockHp(rub, yc) * (wild ? 1 : 0.6))), `${rub} health (${wild ? 'wild' : 'controlled'})`);
+      assert.equal(f.block(x, Y0 + 3), AIR);
+    }
+  });
+  assert.equal(f.loose.size, 0);
+});
+
+test('a falling slab block carries its cave-in id and flags and counts the rows it fell', () => {
+  const g = box(), f = g.field, x = 40, y = Y0 + 2;
+  f.setBlock(x, y, STONE, 50);
+  f.loose.set(y * BW + x, looseFlags(201, true)); f.active.add(y * BW + x);
+  let seen = 0;
+  for (let t = 0; t < 200 && f.loose.size; t++) {
+    f.settle();
+    for (const [k, v] of f.loose) {
+      const rows = ((k / BW) | 0) - y;
+      assert.equal(looseFell(v), rows, 'fell counts the rows fallen');
+      assert.equal(v & 255, 201); assert.ok(v & LOOSE_WILD);
+      seen = Math.max(seen, rows);
+    }
+  }
+  assert.equal(seen, Y1 - 1 - y);
+  assert.equal(f.block(x, Y1 - 1), STONE_RUBBLE);
+  assert.equal(looseFell(looseFlags(1, true, false, 500)), 63, 'fell is capped at 63');
+});
+
+test('the old cave-in rule still works and leaves rubble of the ceiling rock', () => {
+  const g = box(), f = g.field;
+  // solid stone down to row 161, with a 21-wide gap below it: break row 161 and the middle of row 160 falls in
+  for (let y = Y0 + 1; y <= 161; y++) for (let x = X0 + 1; x < X1; x++) f.setBlock(x, y, STONE, 100);
+  for (let x = 30; x <= 50; x++) f.breakBlock(x, 161, STONE);
+  f.collapse(g.rand);
+  assert.ok(f.loose.size >= 5, 'a slab broke loose');
+  const ids = new Set([...f.loose.values()].map((v) => v & 255));
+  assert.equal(ids.size, 1, 'one cave-in, one id');
+  for (const v of f.loose.values()) assert.ok(v & LOOSE_WILD, 'old-rule cave-ins are wild');
+  settleAll(g);
+  let rubble = 0;
+  for (let y = Y0 + 1; y < Y1; y++) for (let x = 30; x <= 50; x++) {
+    const id = f.block(x, y);
+    assert.ok(id === AIR || id === STONE || id === STONE_RUBBLE, `only stone and its rubble (${id})`);
+    if (id === STONE_RUBBLE) {
+      rubble++;
+      const c = f.chunkOf(x, y);
+      // wild: full health for the row it landed on (the heap climbs above the gap as the shaft caves in upward)
+      const hp = f.hp[c.ci][c.bi];
+      assert.ok(hp >= blockHp(STONE_RUBBLE, Y0 * BLOCK) && hp <= blockHp(STONE_RUBBLE, y * BLOCK + BLOCK), `wild: full health (${hp} at ${x},${y})`);
+    }
+  }
+  assert.ok(rubble >= 5, `the slab landed as stone rubble (${rubble})`);
+});
+
+test('rubble poured on one spot slides into a heap of about 45-60 degrees, the same way every time', () => {
+  const pour = (flip) => {
+    const g = box(), f = g.field, cx = 60;
+    f.flip = flip;
+    let n = 0;
+    for (let t = 0; t < 6000; t++) {
+      if (t % 3 === 0 && n < 120 && f.block(cx, Y0 + 1) === AIR) { f.setBlock(cx, Y0 + 1, STONE_RUBBLE, 4); f.active.add((Y0 + 1) * BW + cx); n++; }
+      f.settle();
+      if (n >= 120 && !f.active.size) break;
+    }
+    return heights(f);
+  };
+  for (const flip of [1, 2, 3, 4]) {
+    const h = pour(flip), top = Math.max(...h), width = h.filter((v) => v > 0).length;
+    assert.equal(h.reduce((a, b) => a + b, 0), 120, 'no rubble lost');
+    const angle = (Math.atan(top / (width / 2)) * 180) / Math.PI;
+    assert.ok(angle >= 42 && angle <= 62, `heap angle ${angle.toFixed(1)} (heights ${h.filter((v) => v).join(',')})`);
+    for (let i = 1; i < h.length; i++) assert.ok(Math.abs(h[i] - h[i - 1]) <= 5, 'no sheer cliffs');
+    assert.deepEqual(pour(flip), h, 'the same seed gives the same heap');
+  }
+});
+
+test('rubble tumbles off a step into water, sand never does', () => {
+  for (const [id, into] of [[STONE_RUBBLE, true], [7, false]]) {
+    const g = box(), f = g.field, x = 50, y = Y1 - 2;
+    f.setBlock(x, y + 1, STONE, 100);           // a step
+    f.setBlock(x + 1, y + 1, WATER, 8);          // water beside its foot
+    f.setBlock(x - 1, y + 1, STONE, 100); f.setBlock(x - 1, y, STONE, 100); // walled on the left
+    f.setBlock(x, y, id, 2);
+    f.active.add(y * BW + x);
+    for (let t = 0; t < 40; t++) { f.active.add(y * BW + x); f.settle(); if (f.block(x, y) !== id) break; }
+    assert.equal(f.block(x + 1, y + 1) === id, into, `${id} ${into ? 'tumbles' : 'stays'}`);
+  }
+});
+
+test('falling slab blocks survive a save', () => {
+  const g = box(11), f = g.field, x = 70;
+  for (let i = 0; i < 3; i++) { f.setBlock(x + i, Y0 + 2, CLAY, 9); f.loose.set((Y0 + 2) * BW + x + i, looseFlags(33 + i, i !== 1, i === 1, i)); f.active.add((Y0 + 2) * BW + x + i); }
+  const snap = JSON.parse(JSON.stringify(g.snapshot(), (k, v) => (ArrayBuffer.isView(v) ? Array.from(v) : v)));
+  for (const c of snap.chunks) { c.mat = Uint8Array.from(c.mat); c.hp = Uint16Array.from(c.hp); c.wear = Uint8Array.from(c.wear); }
+  assert.deepEqual(snap.loose, [...f.loose]);
+  const h = new Game(11);
+  h.restore(snap); h.generateAll();
+  assert.deepEqual([...h.field.loose], [...f.loose]);
+  { const o = new Game(11); o.restore({ ...snap, caveSeq: 77 }); assert.equal(o.field.caveSeq, 77, 'the cave-in counter comes back'); }
+  for (let t = 0; t < 200 && h.field.loose.size; t++) h.field.settle();
+  const yl = Y1 - 1, hpAt = (i) => { const c = h.field.chunkOf(x + i, yl); return h.field.hp[c.ci][c.bi]; };
+  for (let i = 0; i < 3; i++) assert.equal(h.field.block(x + i, yl), CLAY_RUBBLE);
+  const full = blockHp(CLAY_RUBBLE, yl * BLOCK + 8);
+  assert.deepEqual([hpAt(0), hpAt(1), hpAt(2)], [full, Math.max(1, Math.round(full * 0.6)), full]);
+  // a save from before slabs were saved (no loose) and junk entries both load
+  const old = { ...snap }; delete old.loose;
+  assert.doesNotThrow(() => { const o = new Game(11); o.restore(old); });
+  assert.doesNotThrow(() => { const o = new Game(11); o.restore({ ...snap, loose: [null, [1.5, 2], ['a', 1], [-1, 3], 7] }); assert.equal(o.field.loose.size, 0); });
+});

@@ -2,7 +2,7 @@
 // Every pixel of a block holds the same material; health and cracks are kept per block,
 // so a block cracks bit by bit and then breaks out whole.
 import { W, H, CS, SHIFT, MASK, CX, CY, BLOCK, BSHIFT, BPC, BW, BH } from '../config.js';
-import { AIR, BEDROCK, TNT, CORE, GATE, SEAL, FALLS, SAND, RUBBLE, WATER, LAVA, STONE, SPAN, blockHp, isFluid, gateAtRow, FINDS } from './materials.js';
+import { AIR, BEDROCK, TNT, CORE, GATE, SEAL, FALLS, SAND, RUBBLE, RUBBLE_OF, WATER, LAVA, STONE, SPAN, blockHp, isFluid, isRubble, gateAtRow, FINDS } from './materials.js';
 import { SPREAD } from './generator.js';
 
 const MAX_EVENTS = 6000;
@@ -10,6 +10,13 @@ const BPC_SHIFT = SHIFT - BSHIFT; // log2(blocks per chunk side)
 const FLOW_LOOK = 16;       // how far (blocks) surface liquid looks along its row for a drop to run to
 const PUSH_LOOK = 64;       // how far back along its row surface liquid feels the push of a taller column
 export const TNT_RADIUS = 40;
+// A falling slab block carries one number in field.loose: (fell << 10) | (wild << 9) | (controlled << 8) | eventId.
+// fell = rows fallen so far (at most 63), eventId = which cave-in it broke loose in (8 bits, wraps around).
+export const LOOSE_WILD = 1 << 9, LOOSE_CTL = 1 << 8, LOOSE_FELL = 10;
+export const looseFlags = (eventId, wild, ctl = false, fell = 0) =>
+  (Math.min(63, fell) << LOOSE_FELL) | (wild ? LOOSE_WILD : 0) | (ctl ? LOOSE_CTL : 0) | (eventId & 255);
+/** Rows a slab block has fallen, from its field.loose value. */
+export const looseFell = (v) => v >>> LOOSE_FELL;
 
 export class Field {
   constructor() {
@@ -48,7 +55,8 @@ export class Field {
     // cave-ins: rock is rigid, but a ceiling hanging over a gap wider than its rock can span (or held up by a
     // badly cracked block) breaks loose, falls as a slab and lands as rubble
     this.stress = new Set();   // blocks whose ceiling needs a look (block index), from breaks and bad cracks
-    this.loose = new Set();    // slab blocks falling right now (block index)
+    this.loose = new Map();    // slab blocks falling right now: block index -> looseFlags (rows fallen, wild, controlled, cave-in id)
+    this.caveSeq = 0;          // id of the last cave-in (8 bits): every slab block of one cave-in carries it
     this.caveIns = [];         // this step: x, y, blocks
     this.landed = [];          // slabs that hit the ground this step: x, y
     this.steam = [];           // water that boiled away this step (lava, blasts): x, y
@@ -85,10 +93,12 @@ export class Field {
       // the middle of the span gives way (all of it if it is far too wide), at most 12 blocks at a time
       const fall = Math.min(12, width >= span * 2 ? width : width - span + 2);
       const c0 = Math.max(a, Math.min(b - fall + 1, Math.round((a + b) / 2 - fall / 2)));
+      this.caveSeq = (this.caveSeq + 1) & 255;
+      const flags = looseFlags(this.caveSeq, true); // nobody brought it down on purpose: a wild cave-in
       for (let x = c0; x < c0 + fall; x++) {
-        this.loose.add(r * BW + x); this.active.add(r * BW + x);
+        this.loose.set(r * BW + x, flags); this.active.add(r * BW + x);
         // a cracked block that was holding it up crumbles with it
-        if (r + 1 < BH && SPAN[this.block(x, r + 1)] && this.weak(x, r + 1)) { this.loose.add((r + 1) * BW + x); this.active.add((r + 1) * BW + x); }
+        if (r + 1 < BH && SPAN[this.block(x, r + 1)] && this.weak(x, r + 1)) { this.loose.set((r + 1) * BW + x, flags); this.active.add((r + 1) * BW + x); }
       }
       this.caveIns.push((c0 + fall / 2) * BLOCK, r * BLOCK + BLOCK / 2, fall);
       // now and then the rock above lets go too: small chains, never the whole ceiling
@@ -141,15 +151,21 @@ export class Field {
     }
   }
 
-  /** A falling slab lands: it shatters into rubble. */
-  land(bx, by) {
+  /** A falling slab block lands: rock shatters into the rubble of its own tier (clay rubble from clay, deep rubble
+   *  from deep rock, ...), at full health after a wild cave-in and 60% after a controlled one. A find riding along
+   *  (ore, chest, TNT, ...) lands whole. `flags` is its field.loose value. Returns what lies there now. */
+  land(bx, by, flags = LOOSE_WILD) {
     const c = this.chunkOf(bx, by), m = this.mat[c.ci];
+    const id = m[c.p];
+    this.landed.push(bx * BLOCK + BLOCK / 2, by * BLOCK + BLOCK / 2);
+    if (FINDS[id]) return id; // keeps its id and health
+    const rid = RUBBLE_OF[id] || RUBBLE;
     const rows = Math.min(BLOCK, H - c.y0);
-    for (let y = 0; y < rows; y++) m.fill(RUBBLE, c.p + (y << SHIFT), c.p + (y << SHIFT) + BLOCK);
-    this.hp[c.ci][c.bi] = blockHp(RUBBLE, by * BLOCK + BLOCK / 2);
+    for (let y = 0; y < rows; y++) m.fill(rid, c.p + (y << SHIFT), c.p + (y << SHIFT) + BLOCK);
+    this.hp[c.ci][c.bi] = Math.max(1, Math.round(blockHp(rid, by * BLOCK + BLOCK / 2) * (flags & LOOSE_WILD ? 1 : 0.6)));
     this.wear[c.ci][c.bi] = 0;
     this.touched[c.ci] = 1; this.markDirty(c.ci); this.markWear(c.ci);
-    this.landed.push(bx * BLOCK + BLOCK / 2, by * BLOCK + BLOCK / 2);
+    return rid;
   }
 
   /** Lifts the fog around block (bx, by). An open block it uncovers (a cave, a pocket of water) lifts the fog
@@ -247,16 +263,18 @@ export class Field {
     for (const k of list) {
       if (n++ > budget) { this.active.add(k); continue; }
       const bx = k % BW, by = (k / BW) | 0, id = this.block(bx, by);
-      const slab = this.loose.has(k);
-      if (slab) {
+      const slab = this.loose.get(k);
+      if (slab !== undefined) {
+        if (!this.mat[this.chunkOf(bx, by).ci]) { this.loose.delete(k); continue; } // its rock is not there (yet): it stays put
         const below = by + 1 < BH ? this.block(bx, by + 1) : BEDROCK;
         if (below === AIR || isFluid(below)) {
           this.swap(bx, by, bx, by + 1);
-          this.loose.delete(k); this.loose.add(k + BW); this.active.add(k + BW);
+          this.loose.delete(k); this.loose.set(k + BW, (slab & 1023) | (Math.min(63, looseFell(slab) + 1) << LOOSE_FELL));
+          this.active.add(k + BW);
           this.moved++; this.wake(bx, by);
           this.stress.add(k); // what was resting on it may hang now
         } else if (this.loose.has(k + BW)) this.active.add(k); // the slab under it is still falling: wait for it
-        else { this.loose.delete(k); this.land(bx, by); this.wake(bx, by); }
+        else { this.loose.delete(k); this.land(bx, by, slab); this.wake(bx, by); }
         continue;
       }
       if (!FALLS[id] && !isFluid(id)) continue;
@@ -265,14 +283,21 @@ export class Field {
       // lava touching water: the lava sets into rock and the water boils away
       if (id === LAVA && this.quench(bx, by)) continue;
       if (below === AIR || (FALLS[id] && isFluid(below))) { tx = bx; ty = by + 1; }
-      else if (id === SAND || isFluid(id)) {
+      else if (id === SAND || isFluid(id) || isRubble(id)) {
         this.flip = (Math.imul(this.flip || 1, 1103515245) + 12345) >>> 0;   // seeded, so a run replays exactly
         const d = this.flip & 0x10000 ? -1 : 1;
-        for (const dx of [d, -d]) {
+        // rubble is rough: it tumbles off a step only 3 times in 4 (bits 17-18 of the same seeded number; otherwise it
+        // comes to rest on the step), so its heaps stand steeper than sand's, about 45-60 degrees. It tumbles into
+        // liquid as well as into air
+        const rub = isRubble(id);
+        if (!rub || this.flip & 0x60000) for (const dx of [d, -d]) {
           const sx = bx + dx;
           if (sx < 1 || sx >= BW - 1) continue;
           if (this.block(sx, by) !== AIR) continue;
-          if (by + 1 < BH && this.block(sx, by + 1) === AIR) { tx = sx; ty = by + 1; break; } // slide down a slope
+          if (by + 1 < BH) {
+            const dn = this.block(sx, by + 1);
+            if (dn === AIR || (rub && isFluid(dn))) { tx = sx; ty = by + 1; break; } // slide down a slope
+          }
         }
         if (tx < 0 && isFluid(id)) {
           // liquids flow sideways: a block with liquid on top of it is pushed out (so pools level out);

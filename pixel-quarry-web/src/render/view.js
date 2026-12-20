@@ -96,6 +96,7 @@ const FRAG = /* glsl */`
     if (id < 8.5) return 11;                       // gravel
     if (id < 9.5) return 11;                       // rubble from a cave-in (gravel grains, darker)
     if (id < 13.5) return 6;                       // ore and diamond
+    if (id > 16.5 && id < 20.5) return 11;         // rubble of clay, mantle rock and molten iron (tinted by its colour)
     if (id < 22.5) return 7;                       // TNT and treasure chests (wood)
     if (id < 23.5) return 6;                       // power crystal (facets)
     if (id < 24.5) return 3;                       // fossil in rock
@@ -121,6 +122,7 @@ const FRAG = /* glsl */`
     else if (t == 6) { a = vec3(0.19, 0.18, 0.19); b = vec3(0.43, 0.42, 0.43); k = min(vec3(1.0), pal(id) * 1.2); }
     else if (t == 9) { a = vec3(0.035, 0.03, 0.045); b = vec3(0.16, 0.15, 0.18); k = vec3(0.36, 0.34, 0.42); }
     else if (t == 10) { a = vec3(0.60, 0.47, 0.29); b = vec3(0.84, 0.71, 0.47); k = vec3(0.96, 0.88, 0.68); }
+    else if (t == 11 && id > 16.5) { vec3 c = pal(id); a = c * 0.27; b = c * 0.81; k = c * 1.24; }                          // tiered rubble
     else if (t == 11 && id > 8.5) { a = vec3(0.10, 0.09, 0.085); b = vec3(0.30, 0.27, 0.24); k = vec3(0.46, 0.41, 0.36); } // rubble
     else if (t == 11) { a = vec3(0.22, 0.20, 0.19); b = vec3(0.48, 0.45, 0.41); k = vec3(0.68, 0.62, 0.54); }
     else             { a = pal(id) * 0.6; b = pal(id); k = pal(id) * 1.2; }
@@ -149,6 +151,7 @@ const FRAG = /* glsl */`
     else if (t == 3)  { d = vec3(0.08, 0.11, 0.17); m = vec3(0.22, 0.30, 0.40); l = vec3(0.58, 0.70, 0.80); }   // slate, icy veins
     else if (t == 4)  { d = vec3(0.04, 0.10, 0.10); m = vec3(0.12, 0.25, 0.24); l = vec3(0.40, 0.58, 0.50); }   // deep green rock
     else if (t == 10) { d = vec3(0.40, 0.31, 0.19); m = vec3(0.62, 0.50, 0.32); l = vec3(0.84, 0.74, 0.53); }   // sand
+    else if (id > 16.5) { vec3 c = pal(id); d = c * 0.19; m = c * 0.54; l = c * 0.97; }                     // tiered rubble
     else if (id > 8.5){ d = vec3(0.07, 0.06, 0.06); m = vec3(0.20, 0.18, 0.16); l = vec3(0.36, 0.32, 0.28); }   // rubble
     else              { d = vec3(0.14, 0.13, 0.13); m = vec3(0.32, 0.30, 0.28); l = vec3(0.52, 0.49, 0.45); }   // gravel
   }

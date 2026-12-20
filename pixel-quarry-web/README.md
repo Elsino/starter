@@ -46,7 +46,10 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
   Magnets sense hidden finds around them. Every new game is a new random world (`?seed=123` picks one)
 - **Cave-ins**: rock is rigid, but a ceiling that hangs over a gap wider than its rock can span (soil 3 blocks,
   clay 4, mantle 5 to 6) or rests on a badly cracked block breaks loose, falls as a slab and lands as rubble
-  that you dig out again (quick to break, pays little). Chains are small and rare
+  that you dig out again. Rubble keeps the toughness of the rock it came from: soil and clay rubble break in a
+  hit, mantle rubble takes 2, lower-mantle rubble 7 and iron slag 15 (about a third of the rock, and it pays less
+  per hit than the rock did). Ore, chests and other finds in a falling slab land whole. Rubble heaps slide into
+  slopes of about 45 to 60 degrees, steeper than sand. Chains are small and rare
 - **Liquids**: water and lava fall, slide and flow sideways; water with more water on top is pushed out, so
   pools level out and pour into any tunnel you open. Water on the surface only runs toward the nearest drop it
   can reach (up to 16 blocks along its row), or away from a taller column that pushes it along a flat tunnel,

@@ -709,7 +709,7 @@ export class Game {
     }
     return {
       version: 3, seed: this.seed, time: this.time, wonAt: this.wonAt, eco: this.eco.toJSON(), mined: f.mined, deepest: f.deepest, weapon: this.weapon,
-      floor: this.floor, cannons: this.cannons.map((c) => ({ x: c.x, y: c.y, w: c.w })), gates: this.gates.map((g) => g.hp), seals: this.sealsSave(), stats: this.stats, goals: this.goals, income: this.income, income5: this.income5, bonus: this.bonus, active: [...f.active], chunks, seen: this.seenRuns(),
+      floor: this.floor, cannons: this.cannons.map((c) => ({ x: c.x, y: c.y, w: c.w })), gates: this.gates.map((g) => g.hp), seals: this.sealsSave(), stats: this.stats, goals: this.goals, income: this.income, income5: this.income5, bonus: this.bonus, active: [...f.active], loose: [...f.loose], caveSeq: f.caveSeq, chunks, seen: this.seenRuns(),
     };
   }
 
@@ -750,6 +750,16 @@ export class Game {
       this.field.touched[c.ci] = 1;
     }
     for (const k of save.active || []) this.field.active.add(k);
+    // slab blocks that were falling: [block index, looseFlags] pairs (only where their rock was saved; older saves have none)
+    if (Number.isInteger(save.caveSeq)) this.field.caveSeq = save.caveSeq & 255;
+    if (Array.isArray(save.loose)) for (const e of save.loose) {
+      if (!Array.isArray(e)) continue;
+      const k = e[0], v = e[1];
+      if (!Number.isInteger(k) || k < 0 || k >= BW * BH || !Number.isInteger(v) || v < 0) continue;
+      const x = k % BW, y = (k / BW) | 0;
+      if (!this.field.touched[(y >> 4) * CX + (x >> 4)]) continue;
+      this.field.loose.set(k, v & 0xffff); this.field.active.add(k);
+    }
     // an armed seal comes back with the health it had (a save from before seals could be broken arms on the next
     // floor check if its floor is ready, at full health)
     const sk = this.floor, sealHp = save.seals && save.seals[sk];
