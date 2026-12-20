@@ -48,7 +48,16 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
 - HUD with real depth in km, a **depth ruler**, milestone messages for each real layer, minimap, win screen
 - **Zoom** with the wheel where you point (up to ×10) and a **magnifier** lens (Z) that follows the cursor
 - **Saving** in the browser (IndexedDB, compressed; autosave every 20 s), New game button
-- Synthesized sounds, mouse + touch controls
+- **Main menu** (Start / Resume, New game, Settings, How to play); Esc pauses the game and opens it
+- **Settings** window (gear button) with four tabs:
+  - **Audio**: master, music and sound-effects sliders, plus separate sliders for digging, ore,
+    explosions and interface. Each has mute, −5/+5 steps, a ▶ test sound, live preview while
+    dragging and a live output meter. Double-click a number to reset it. Option to mute in the background.
+  - **Graphics**: quality (auto/high/medium/low), particles, screen shake, coin numbers, FPS counter
+  - **Gameplay**: hold-to-drop rate, autosave; **Controls**: the key list
+  - Settings are kept in the browser
+- Synthesized sounds (3× louder than before, with a limiter so they never clip) and calm generative
+  cave music that gets deeper as you dig; mouse + touch controls
 
 Next: ball types and relics (W5), balancing (W8), polish.
 
@@ -79,6 +88,7 @@ Open http://localhost:8000. Edit any file in `src/` and refresh.
 | + / − | Zoom |
 | F | Fit width |
 | M | Mute |
+| Esc | Pause / main menu |
 | F5 | Save now (also autosaves) |
 | Touch | Tap to drop, two fingers to pan and pinch-zoom |
 
@@ -99,7 +109,8 @@ src/
   render/background.js sky, clouds and the glowing caverns behind the rock
   ui/popups.js         floating coin numbers
   ui/hud.js            top bar, shop, minimap
-  audio/sfx.js         Web Audio blips and TNT booms
+  ui/settings.js       settings window and stored settings
+  audio/sfx.js         Web Audio mixer (channels, limiter, meter), sounds and music
   save/save.js         IndexedDB save/load with gzip
   main.js              boot, input, main loop
 tools/

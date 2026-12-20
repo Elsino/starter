@@ -1,51 +1,184 @@
-// Tiny synthesized sounds with the Web Audio API (no audio files needed).
-// Browsers only allow audio after a click, so start() is called from the start button.
-let ctx = null, master = null, muted = false, budget = 0;
+// All the game's sound, synthesized with the Web Audio API (no audio files needed).
+//
+//   music ─┐
+//   dig ───┤
+//   ore ───┼─ effects ─┐
+//   boom ──┤           ├─ master ─ limiter ─ speakers
+//   ui ────┘           │
+//   music ─────────────┘
+//
+// Every channel has its own volume (0–100, heard on a perceptual curve) and mute.
+// Browsers only allow audio after a click, so startAudio() is called from a button.
+
+const BASE = 0.35 * 1.5 * 3; // master volume at 100%: three times the earlier level (+200%)
+export const CHANNELS = ['master', 'music', 'sfx', 'dig', 'ore', 'boom', 'ui'];
+
+let ctx = null, bus = null, budget = 0, music = null, meter = null, meterBuf = null;
+let vol = { master: 100, music: 60, sfx: 100, dig: 100, ore: 100, boom: 100, ui: 80 };
+let mutes = { master: false, music: false, sfx: false, dig: false, ore: false, boom: false, ui: false };
+
+const curve = (v) => (Math.max(0, Math.min(100, v)) / 100) ** 2; // sliders feel even: half way sounds about half as loud
+const level = (ch) => (mutes[ch] ? 0 : curve(vol[ch])) * (ch === 'master' ? BASE : 1);
 
 export function startAudio() {
   try {
     ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
     if (ctx.state === 'suspended') ctx.resume();
-    if (!master) {
-      // overall volume (raised 50%), with a limiter so big chains of hits never clip
-      master = ctx.createGain(); master.gain.value = 0.35 * 1.5;
-      const limit = ctx.createDynamicsCompressor();
-      limit.threshold.value = -6; limit.knee.value = 6; limit.ratio.value = 12;
-      limit.attack.value = 0.003; limit.release.value = 0.15;
-      master.connect(limit).connect(ctx.destination);
-    }
-  } catch { ctx = null; }
+    if (bus) return;
+    // a limiter at the end: loud moments (big chains, many hits) get squeezed instead of crackling
+    const limit = ctx.createDynamicsCompressor();
+    limit.threshold.value = -4; limit.knee.value = 4; limit.ratio.value = 20;
+    limit.attack.value = 0.002; limit.release.value = 0.12;
+    limit.connect(ctx.destination);
+    meter = ctx.createAnalyser(); meter.fftSize = 512; meterBuf = new Float32Array(meter.fftSize);
+    limit.connect(meter);
+    bus = {};
+    for (const ch of CHANNELS) { bus[ch] = ctx.createGain(); bus[ch].gain.value = level(ch); }
+    bus.master.connect(limit);
+    bus.music.connect(bus.master);
+    bus.sfx.connect(bus.master);
+    for (const ch of ['dig', 'ore', 'boom', 'ui']) bus[ch].connect(bus.sfx);
+    music = makeMusic(ctx, bus.music);
+  } catch { ctx = null; bus = null; }
 }
-export function setMuted(m) { muted = m; }
-export function isMuted() { return muted; }
 
-function blip(freq, dur, type, vol) {
-  if (!ctx || muted || budget <= 0) return;
+function apply(ch) {
+  if (bus) bus[ch].gain.setTargetAtTime(level(ch), ctx.currentTime, 0.03); // smooth, no clicks while dragging
+}
+
+export function setVolume(ch, v) { vol[ch] = v; apply(ch); }
+export function setChannelMuted(ch, m) { mutes[ch] = m; apply(ch); }
+export function getVolume(ch) { return vol[ch]; }
+export function isChannelMuted(ch) { return mutes[ch]; }
+export function setMuted(m) { setChannelMuted('master', m); }
+export function isMuted() { return mutes.master; }
+/** Pauses all sound (for example while the tab is hidden) without touching the settings. */
+export function suspendAudio(s) { if (ctx) (s ? ctx.suspend() : ctx.resume()).catch(() => {}); }
+/** Loudness of what is playing right now, 0..1 (for the level meter in Settings). */
+export function outputLevel() {
+  if (!meter) return 0;
+  meter.getFloatTimeDomainData(meterBuf);
+  let peak = 0;
+  for (let i = 0; i < meterBuf.length; i++) peak = Math.max(peak, Math.abs(meterBuf[i]));
+  return Math.min(1, peak);
+}
+/** 0 at the surface … 1 at the center: the music gets deeper and darker on the way down. */
+export function setMusicDepth(d) { if (music) music.depth = Math.max(0, Math.min(1, d)); }
+
+function blip(ch, freq, dur, type, v, slide = 0.6) {
+  if (!bus || budget <= 0) return;
   budget--;
   const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
-  o.type = type; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(freq * 0.6, t + dur);
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g).connect(master); o.start(t); o.stop(t + dur + 0.02);
+  o.type = type; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(freq * slide, t + dur);
+  g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(bus[ch]); o.start(t); o.stop(t + dur + 0.02);
 }
 
 /** Called once per frame with how many pixels broke and whether ore was among them. */
 export function frameSounds(broken, oreKind) {
   budget = 4;
-  // ball impact / digging thud (50% louder than before)
-  if (broken > 0) blip(140 + Math.random() * 60 + Math.min(broken, 200), 0.05, 'triangle', 1.5 * Math.min(0.5, 0.08 + broken * 0.004));
-  if (oreKind === 10) blip(660 + Math.random() * 40, 0.12, 'sine', 0.25);
-  if (oreKind === 11) blip(990 + Math.random() * 40, 0.14, 'sine', 0.25);
-  if (oreKind === 12) { blip(1320, 0.18, 'sine', 0.3); blip(1760, 0.22, 'sine', 0.2); }
+  // ball impact / digging thud
+  if (broken > 0) blip('dig', 140 + Math.random() * 60 + Math.min(broken, 200), 0.05, 'triangle', 1.5 * Math.min(0.5, 0.08 + broken * 0.004));
+  if (oreKind === 10) blip('ore', 660 + Math.random() * 40, 0.12, 'sine', 0.25, 0.98);
+  if (oreKind === 11) blip('ore', 990 + Math.random() * 40, 0.14, 'sine', 0.25, 0.98);
+  if (oreKind === 12) { blip('ore', 1320, 0.18, 'sine', 0.3, 0.98); blip('ore', 1760, 0.22, 'sine', 0.2, 0.98); }
 }
-export const buySound = () => { budget = 2; blip(520, 0.08, 'square', 0.15); blip(780, 0.12, 'square', 0.12); };
-export const dropSound = () => { budget = 1; blip(300, 0.04, 'sine', 0.12); };
+export const buySound = () => { budget = 2; blip('ui', 520, 0.08, 'square', 0.15, 1); blip('ui', 780, 0.12, 'square', 0.12, 1); };
+export const clickSound = () => { budget = 1; blip('ui', 700, 0.045, 'triangle', 0.18, 0.8); };
+export const dropSound = () => { budget = 1; blip('dig', 300, 0.04, 'sine', 0.12); };
 export function boomSound(n = 1) {
-  if (!ctx || muted) return;
+  if (!bus) return;
   const t = ctx.currentTime, len = 0.6;
   const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * len), ctx.sampleRate), d = buf.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2.5;
   const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
   src.buffer = buf; f.type = 'lowpass'; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(80, t + len);
   g.gain.value = Math.min(1.2, 0.6 + n * 0.1);
-  src.connect(f).connect(g).connect(master); src.start(t);
+  src.connect(f).connect(g).connect(bus.boom); src.start(t);
+}
+
+/** A short sample of one channel, so you hear a slider's level while you set it. */
+export function preview(ch) {
+  if (!bus) return;
+  if (ch === 'dig') { budget = 3; blip('dig', 190, 0.05, 'triangle', 0.6); setTimeout(() => { budget = 1; blip('dig', 230, 0.05, 'triangle', 0.5); }, 90); }
+  else if (ch === 'ore') { budget = 2; blip('ore', 1320, 0.18, 'sine', 0.3, 0.98); blip('ore', 1760, 0.22, 'sine', 0.2, 0.98); }
+  else if (ch === 'boom') boomSound(1);
+  else if (ch === 'ui') buySound();
+  else if (ch === 'music') music?.phrase();
+  else { budget = 3; blip('dig', 200, 0.05, 'triangle', 0.6); blip('ore', 1320, 0.18, 'sine', 0.3, 0.98); }
+}
+
+// ── music: a slow generative ambient piece ──────────────────────────────
+// Soft pad chords that change every few seconds, a few plucked notes with an
+// echo like a cave, and a low drone that grows as you near the core.
+function makeMusic(ac, out) {
+  const echo = ac.createDelay(1.5), fb = ac.createGain(), wet = ac.createGain(), tone = ac.createBiquadFilter();
+  echo.delayTime.value = 0.42; fb.gain.value = 0.38; wet.gain.value = 0.5;
+  tone.type = 'lowpass'; tone.frequency.value = 2600;
+  echo.connect(fb).connect(echo); echo.connect(wet).connect(tone);
+  tone.connect(out);
+  const dry = ac.createGain(); dry.gain.value = 0.9; dry.connect(tone);
+  const send = ac.createGain(); send.gain.value = 0.55; send.connect(echo);
+  const into = (node) => { node.connect(dry); node.connect(send); };
+
+  // chords as scale steps over a root that sinks with depth (minor pentatonic-ish, calm)
+  const chords = [[0, 3, 7, 10], [-4, 0, 3, 7], [-2, 2, 5, 9], [-5, -1, 2, 7]];
+  const scale = [0, 3, 5, 7, 10, 12, 15, 17];
+  const hz = (semi) => 220 * 2 ** (semi / 12);
+  const m = { depth: 0, next: 0, chord: 0, pluckAt: 0, drone: null };
+
+  function pad(semis, t, len) {
+    const g = ac.createGain(), f = ac.createBiquadFilter();
+    f.type = 'lowpass'; f.frequency.value = 1400 - m.depth * 900;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.05, t + 2.2);
+    g.gain.setValueAtTime(0.05, t + len - 2.5);
+    g.gain.linearRampToValueAtTime(0.0001, t + len + 0.5);
+    f.connect(g); into(g);
+    for (const s of semis) for (const [type, det] of [['triangle', -6], ['sine', 7]]) {
+      const o = ac.createOscillator();
+      o.type = type; o.frequency.value = hz(s - 12); o.detune.value = det;
+      o.connect(f); o.start(t); o.stop(t + len + 0.6);
+    }
+  }
+  function pluck(semi, t, v = 0.09) {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = 'sine'; o.frequency.value = hz(semi + 12);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
+    o.connect(g); into(g); o.start(t); o.stop(t + 1.5);
+  }
+  function setDrone() {
+    if (!m.drone) {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = 'sawtooth'; o.frequency.value = 55;
+      const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 160;
+      g.gain.value = 0; o.connect(f).connect(g).connect(out); o.start();
+      m.drone = g;
+    }
+    m.drone.gain.setTargetAtTime(Math.max(0, m.depth - 0.55) * 0.12, ac.currentTime, 1.5);
+  }
+
+  // schedule a little ahead of time, so timing stays steady even if a frame is slow
+  setInterval(() => {
+    if (ac.state !== 'running' || out.gain.value < 0.0005) return;
+    const now = ac.currentTime, root = -Math.round(m.depth * 7); // down a fifth by the core
+    if (m.next < now + 0.3) {
+      const len = 7.5, t = Math.max(now + 0.05, m.next);
+      pad(chords[m.chord].map((s) => s + root), t, len);
+      m.chord = (m.chord + 1) % chords.length;
+      m.next = t + len - 1.2;
+      setDrone();
+    }
+    if (m.pluckAt < now + 0.3) {
+      const t = Math.max(now + 0.05, m.pluckAt);
+      if (Math.random() < 0.75) pluck(scale[(Math.random() * scale.length) | 0] + root, t);
+      m.pluckAt = t + [0.6, 0.9, 1.2, 1.8][(Math.random() * 4) | 0];
+    }
+  }, 150);
+
+  m.phrase = () => { // a short motif, for the music slider's test button
+    const t = ac.currentTime + 0.02, root = -Math.round(m.depth * 7);
+    [0, 3, 7, 10, 12].forEach((s, i) => pluck(s + root, t + i * 0.16, 0.12));
+  };
+  return m;
 }

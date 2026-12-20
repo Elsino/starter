@@ -112,6 +112,120 @@ h2{margin:6px 0 8px;font-size:20px;color:var(--ink)}
 #startBtn:active{transform:translateY(3px);box-shadow:0 3px 0 #8a560f}
 .card .small{font-size:14px;color:var(--mute);margin-top:18px}
 
+
+/* icon buttons in the toolbar */
+#tools button.ico{width:44px;min-width:44px;padding:0;display:grid;place-items:center}
+.ico svg,.vol-mute svg,.vol-test svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ico svg .fill{fill:currentColor;stroke:none}
+#mute .x{display:none}#mute[aria-pressed=true] .x{display:block}#mute[aria-pressed=true] .w1,#mute[aria-pressed=true] .w2{display:none}
+#mute[aria-pressed=true]{color:#ff9d86!important;border-color:#ff9d86!important}
+#fps{position:absolute;right:12px;top:auto;bottom:62px;background:rgba(24,15,10,.85);border:1px solid var(--line);border-radius:8px;padding:2px 8px;font:700 13px Nunito,sans-serif;color:var(--cyan);pointer-events:none}
+
+/* main menu */
+.menu-btns{display:grid;gap:10px;width:min(320px,100%);margin:0 auto}
+.menu-btns button{font:22px "Lilita One",Nunito,sans-serif;min-height:52px;border-radius:14px;border:2px solid var(--line);background:linear-gradient(180deg,#3a2819,#2a1c12);color:var(--ink);cursor:pointer;box-shadow:0 4px 0 rgba(0,0,0,.35)}
+.menu-btns button:hover{border-color:var(--gold)}
+.menu-btns button:focus-visible,.sheet button:focus-visible,.sheet input:focus-visible+.sw,#tools button:focus-visible{outline:3px solid var(--cyan);outline-offset:2px}
+.menu-btns .primary,#startBtn{font-size:26px;min-height:58px;border:0;background:var(--gold);color:var(--gold-ink);box-shadow:0 6px 0 #8a560f}
+#menuNew.armed{border-color:#ff9d86;color:#ff9d86}
+
+/* dialogs */
+.modal{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:12px;background:rgba(8,5,3,.72);backdrop-filter:blur(3px)}
+.modal[hidden]{display:none}
+.sheet{width:min(760px,100%);max-height:min(94dvh,860px);display:flex;flex-direction:column;background:linear-gradient(180deg,#2a1c13,#1d140e);border:2px solid var(--line);border-radius:18px;box-shadow:0 20px 60px rgba(0,0,0,.6);overflow:hidden}
+.sheet.narrow{width:min(520px,100%)}
+.sheet-head{display:flex;align-items:center;justify-content:space-between;padding:12px 14px 6px 20px}
+.sheet-head h2{margin:0;font-size:30px;color:var(--gold);text-shadow:0 3px 0 #6b3a0c}
+.x{width:44px;height:44px;border-radius:12px;border:2px solid var(--line);background:var(--panel2);color:var(--ink);font-size:26px;line-height:1;cursor:pointer}
+.x:hover{border-color:var(--gold)}
+.tabs{display:flex;gap:6px;padding:4px 16px 10px;border-bottom:2px solid var(--line);overflow-x:auto}
+.tabs [role=tab]{flex:0 0 auto;min-height:44px;padding:0 16px;border-radius:12px;border:2px solid transparent;background:transparent;color:var(--mute);font:18px "Lilita One",Nunito,sans-serif;cursor:pointer}
+.tabs [role=tab][aria-selected=true]{background:var(--panel2);border-color:var(--gold);color:var(--gold)}
+.sheet-body{overflow-y:auto;padding:14px 18px 18px;flex:1}
+.sheet-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 16px;border-top:2px solid var(--line);background:rgba(0,0,0,.15)}
+.sheet .primary{font:20px "Lilita One",Nunito,sans-serif;min-height:48px;padding:0 26px;border-radius:12px;border:0;background:var(--gold);color:var(--gold-ink);cursor:pointer;box-shadow:0 4px 0 #8a560f}
+.ghost{min-height:44px;padding:0 16px;border-radius:12px;border:2px solid var(--line);background:transparent;color:var(--mute);font:700 15px Nunito,sans-serif;cursor:pointer}
+.ghost:hover{border-color:var(--gold);color:var(--ink)}
+.tip{font-size:14px;color:var(--mute);margin:14px 2px}
+.help p{margin:0 0 12px;color:var(--ink)}
+.help b{color:var(--gold)}
+.big-keys{font-size:15px;line-height:1.9;color:var(--ink)}
+
+/* volume rows: the big feature of the Audio tab */
+#audioRows{display:grid;gap:8px}
+.vol{display:grid;grid-template-columns:48px minmax(140px,1fr) minmax(200px,1.6fr) 70px 44px;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:rgba(255,230,190,.04);border:2px solid transparent}
+.vol:focus-within{border-color:var(--line)}
+.vol.big{background:linear-gradient(180deg,rgba(245,185,58,.14),rgba(245,185,58,.05));border-color:rgba(245,185,58,.35);padding:14px 12px}
+.vol.sub{margin-left:22px;position:relative}
+.vol.sub::before{content:"";position:absolute;left:-14px;top:-8px;bottom:50%;width:10px;border-left:2px solid var(--line);border-bottom:2px solid var(--line);border-bottom-left-radius:8px}
+.vol-label{display:flex;flex-direction:column;line-height:1.2;cursor:pointer}
+.vol-label b{font:18px "Lilita One",Nunito,sans-serif;font-weight:400;color:var(--ink)}
+.vol.big .vol-label b{font-size:22px;color:var(--gold)}
+.vol-label small{font-size:13px;color:var(--mute);font-weight:700}
+.vol-mute,.vol-test,.vol-step{width:44px;height:44px;border-radius:12px;border:2px solid var(--line);background:var(--panel2);color:var(--ink);cursor:pointer;display:grid;place-items:center;padding:0}
+.vol-mute{width:48px;height:48px;color:var(--gold)}
+.vol-mute:hover,.vol-test:hover,.vol-step:hover{border-color:var(--gold)}
+.vol-mute .x{display:none}
+.vol.muted .vol-mute{color:#ff9d86;border-color:#ff9d86}
+.vol.muted .vol-mute .x{display:block}.vol.muted .vol-mute .w1,.vol.muted .vol-mute .w2{display:none}
+.vol.low .vol-mute .w2{display:none}
+.vol-ctl{display:grid;grid-template-columns:36px 1fr 36px;align-items:center;gap:6px}
+.vol-step{width:36px;height:36px;font:22px "Lilita One",sans-serif;border-radius:10px}
+.vol-val{font:22px "Lilita One",Nunito,sans-serif;color:var(--gold);text-align:right;cursor:pointer;font-variant-numeric:tabular-nums}
+.vol.muted .vol-val{color:#ff9d86;font-size:17px}
+.vol.muted input[type=range]{filter:grayscale(1) brightness(.75)}
+
+/* range sliders: thick track that fills with gold, big thumb */
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:36px;background:transparent;cursor:pointer;--fill:50%;margin:0;touch-action:none}
+input[type=range]::-webkit-slider-runnable-track{height:12px;border-radius:8px;background:linear-gradient(90deg,#c98a1e,var(--gold) var(--fill),#3a2919 var(--fill));box-shadow:inset 0 2px 3px rgba(0,0,0,.5),0 0 0 1px rgba(0,0,0,.35)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;margin-top:-8px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff7da,var(--gold) 58%,#b87a12);border:3px solid #2a1606;box-shadow:0 2px 6px rgba(0,0,0,.55);transition:transform .1s}
+input[type=range]:active::-webkit-slider-thumb{transform:scale(1.15)}
+input[type=range]::-moz-range-track{height:12px;border-radius:8px;background:#3a2919;box-shadow:inset 0 2px 3px rgba(0,0,0,.5)}
+input[type=range]::-moz-range-progress{height:12px;border-radius:8px;background:linear-gradient(90deg,#c98a1e,var(--gold))}
+input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff7da,var(--gold) 58%,#b87a12);border:3px solid #2a1606;box-shadow:0 2px 6px rgba(0,0,0,.55)}
+.vol.big input[type=range]::-webkit-slider-runnable-track{height:16px}
+.vol.big input[type=range]::-webkit-slider-thumb{width:34px;height:34px;margin-top:-9px}
+input[type=range]:focus-visible{outline:none}
+input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 4px var(--cyan),0 2px 6px rgba(0,0,0,.55)}
+input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cyan)}
+.rng-row{display:grid;grid-template-columns:1fr 70px;gap:12px;align-items:center}
+.rng-row output{font:20px "Lilita One",sans-serif;color:var(--gold);text-align:right}
+
+/* live output meter */
+.meter-out{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:center;margin:0 4px 10px;font:700 13px Nunito,sans-serif;color:var(--mute)}
+.vu{height:8px;border-radius:5px;background:#2a1c12;overflow:hidden;box-shadow:inset 0 1px 2px rgba(0,0,0,.6)}
+.vu i{display:block;height:100%;width:0;background:linear-gradient(90deg,#5fd38a,#f5d03a 70%,#ff6a3c);transition:width .06s linear}
+
+/* switches and segmented choices */
+.tog{display:grid;grid-template-columns:56px 1fr;align-items:center;gap:12px;padding:10px 12px;margin-top:8px;border-radius:14px;background:rgba(255,230,190,.04);cursor:pointer;position:relative}
+.tog input{position:absolute;opacity:0;width:1px;height:1px}
+.tog .sw{width:52px;height:30px;border-radius:16px;background:#3a2919;position:relative;box-shadow:inset 0 2px 3px rgba(0,0,0,.5);transition:background .15s}
+.tog .sw::after{content:"";position:absolute;left:3px;top:3px;width:24px;height:24px;border-radius:50%;background:#c4ab8d;transition:transform .15s,background .15s}
+.tog input:checked+.sw{background:#8a5a12}
+.tog input:checked+.sw::after{transform:translateX(22px);background:var(--gold)}
+.tog b,.set-row b{display:block;font:18px "Lilita One",Nunito,sans-serif;font-weight:400}
+.tog small,.set-row small{display:block;font-size:13px;color:var(--mute);font-weight:700}
+.set-row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 12px;margin-top:8px;border-radius:14px;background:rgba(255,230,190,.04)}
+.set-row.col{display:grid}
+.seg{display:flex;border:2px solid var(--line);border-radius:12px;overflow:hidden}
+.seg button{min-height:42px;padding:0 14px;border:0;background:transparent;color:var(--mute);font:16px "Lilita One",Nunito,sans-serif;cursor:pointer}
+.seg button+button{border-left:2px solid var(--line)}
+.seg button[aria-pressed=true]{background:var(--gold);color:var(--gold-ink)}
+
+@media (max-width:760px){
+  .vol{grid-template-columns:48px 1fr 64px 44px;grid-template-areas:"m l v t" "c c c c";row-gap:6px}
+  .vol-mute{grid-area:m}.vol-label{grid-area:l}.vol-val{grid-area:v}.vol-test{grid-area:t}.vol-ctl{grid-area:c;grid-template-columns:44px 1fr 44px}
+  .vol-step{width:44px;height:44px}
+  .vol.sub{margin-left:12px}
+  .vol.sub::before{display:none}
+  .sheet{max-height:96dvh}
+  .sheet-head h2{font-size:24px}
+  .tabs [role=tab]{padding:0 12px;font-size:16px}
+  .sheet-body{padding:10px 10px 14px}
+  .sheet-foot{padding:10px}
+  .set-row .seg{width:100%}.seg button{flex:1;padding:0 6px}
+}
+
 @media (max-width:760px){
   body{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto}
   #stage{border-right:0;border-bottom:3px solid var(--line)}
@@ -152,6 +266,7 @@ h2{margin:6px 0 8px;font-size:20px;color:var(--ink)}
   <div id="toast" hidden></div>
   <div id="hint" hidden></div>
   <div id="saved" hidden>Saved</div>
+  <div id="fps" hidden></div>
   <div id="tools">
     <button id="shopToggle" type="button">Upgrades</button>
     <button id="dropAll" type="button" title="Drop every ball you have room for"><span class="full">Drop all</span><span class="short">All</span></button>
@@ -159,7 +274,9 @@ h2{margin:6px 0 8px;font-size:20px;color:var(--ink)}
     <button id="zoomIn" type="button" aria-label="Zoom in">+</button>
     <button id="fitBtn" type="button">Fit</button>
     <button id="lensBtn" type="button" aria-pressed="false"><span class="full">Magnifier</span><span class="short">Lens</span></button>
-    <button id="mute" type="button" aria-pressed="false">Sound</button>
+    <button id="mute" class="ico" type="button" aria-pressed="false" aria-label="Mute all sound" title="Mute (M)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" class="fill"/><path class="w1" d="M16 9.5a3.5 3.5 0 0 1 0 5"/><path class="w2" d="M18.5 7a7 7 0 0 1 0 10"/><path class="x" d="M16 9l5 6m0-6l-5 6"/></svg></button>
+    <button id="settingsBtn" class="ico" type="button" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"/><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.5 7.5 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.5 7.5 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.5 7.5 0 0 0 1.7 1l.3 2.5h4l.4-2.5a7.5 7.5 0 0 0 1.7-1l2.4 1 2-3.4z"/></svg></button>
+    <button id="menuBtn" class="ico" type="button" aria-label="Menu" title="Menu (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
   </div>
 </main>
 <aside id="panel">
@@ -172,14 +289,7 @@ h2{margin:6px 0 8px;font-size:20px;color:var(--ink)}
     <h2>Upgrades</h2>
     <div id="shop"></div>
     <div class="game-btns"><button id="saveBtn" type="button">Save</button><button id="newBtn" type="button">New game</button></div>
-    <div class="keys">
-      <kbd>Click</kbd> / hold: drop balls<br>
-      <kbd>Wheel</kbd>: zoom where you point (up to ×10) · <kbd>Z</kbd>: magnifier<br>
-      <kbd>Shift</kbd>+<kbd>Wheel</kbd>, <kbd>W</kbd><kbd>S</kbd> or <kbd>Space</kbd>+drag: scroll<br>
-      <kbd>Right-drag</kbd>: pan · <kbd>F</kbd>: fit width · <kbd>M</kbd>: mute · <kbd>F5</kbd>: save<br>
-      Red striped rock is TNT: hit it to blow a crater<br>
-      Touch: tap to drop, two fingers to pan and zoom
-    </div>
+
   </div>
 </aside>
 <div id="overlay">
@@ -202,7 +312,12 @@ h2{margin:6px 0 8px;font-size:20px;color:var(--ink)}
     </svg>
     <h1>Pixel Quarry</h1>
     <p id="lead">6,371 km of rock between sea level and the center of the Earth. Drop bouncing balls, let them dig, and spend what you mine on bigger, harder, faster balls until you reach the core.</p>
-    <button id="startBtn" type="button" disabled>Loading…</button>
+    <nav class="menu-btns" aria-label="Main menu">
+      <button id="startBtn" class="primary" type="button" disabled>Loading…</button>
+      <button id="menuNew" type="button" hidden>New game</button>
+      <button id="menuSettings" type="button">Settings</button>
+      <button id="menuHelp" type="button">How to play</button>
+    </nav>
     <p class="small">Depths use real figures: crust about 35 km, mantle to 2,890 km, liquid outer core to 5,150 km, solid inner core to the center at 6,371 km.</p>
   </div>
 </div>
@@ -212,6 +327,66 @@ h2{margin:6px 0 8px;font-size:20px;color:var(--ink)}
     <p>You dug 6,371 km from sea level to the very middle of the planet.</p>
     <div id="winStats"></div>
     <div class="win-btns"><button id="keepBtn" type="button">Keep digging</button></div>
+  </div>
+</div>
+
+<div id="settings" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="setTitle">
+  <div class="sheet">
+    <header class="sheet-head"><h2 id="setTitle">Settings</h2><button id="settingsClose" class="x" type="button" aria-label="Close settings">×</button></header>
+    <div class="tabs" role="tablist" aria-label="Settings sections">
+      <button role="tab" id="t-audio" data-tab="audio" aria-controls="tab-audio" type="button">Audio</button>
+      <button role="tab" id="t-graphics" data-tab="graphics" aria-controls="tab-graphics" type="button">Graphics</button>
+      <button role="tab" id="t-gameplay" data-tab="gameplay" aria-controls="tab-gameplay" type="button">Gameplay</button>
+      <button role="tab" id="t-controls" data-tab="controls" aria-controls="tab-controls" type="button">Controls</button>
+    </div>
+    <div class="sheet-body">
+      <section id="tab-audio" role="tabpanel" aria-labelledby="t-audio">
+        <div class="meter-out" aria-hidden="true"><span>Output</span><div class="vu"><i id="vu"></i></div></div>
+        <div id="audioRows"></div>
+        <label class="tog"><input type="checkbox" data-set="bgMute"><span class="sw"></span><span><b>Mute in the background</b><small>Silence when you switch to another tab or app</small></span></label>
+        <p class="tip">Drag a slider and you hear its level. Arrow keys move it by 1, Page Up and Page Down by 10. Double-click a number to put it back to its default.</p>
+        <button id="audioReset" class="ghost" type="button">Reset audio to defaults</button>
+      </section>
+      <section id="tab-graphics" role="tabpanel" aria-labelledby="t-graphics" hidden>
+        <div class="set-row"><span><b>Quality</b><small>Auto lowers the resolution when frames get slow</small></span>
+          <div class="seg" data-set="quality" role="group" aria-label="Quality"><button type="button" data-v="auto">Auto</button><button type="button" data-v="high">High</button><button type="button" data-v="medium">Medium</button><button type="button" data-v="low">Low</button></div></div>
+        <div class="set-row"><span><b>Particles</b><small>Dust, debris and flashes</small></span>
+          <div class="seg" data-set="particles" role="group" aria-label="Particles"><button type="button" data-v="off">Off</button><button type="button" data-v="low">Low</button><button type="button" data-v="full">Full</button></div></div>
+        <label class="tog"><input type="checkbox" data-set="shake"><span class="sw"></span><span><b>Screen shake</b><small>For explosions and gold</small></span></label>
+        <label class="tog"><input type="checkbox" data-set="popups"><span class="sw"></span><span><b>Coin numbers</b><small>Floating +coins when ore breaks</small></span></label>
+        <label class="tog"><input type="checkbox" data-set="fps"><span class="sw"></span><span><b>Show frame rate</b><small>A small FPS counter in the corner</small></span></label>
+      </section>
+      <section id="tab-gameplay" role="tabpanel" aria-labelledby="t-gameplay" hidden>
+        <div class="set-row col"><span><b>Hold-to-drop speed</b><small>Balls per second while you hold the mouse or a finger down</small></span>
+          <div class="rng-row"><input type="range" id="holdRate" class="rng" min="1" max="12" step="1" aria-label="Hold-to-drop speed"><output id="holdRateVal"></output></div></div>
+        <label class="tog"><input type="checkbox" data-set="autosave"><span class="sw"></span><span><b>Autosave</b><small>Saves every 20 seconds and when you leave</small></span></label>
+      </section>
+      <section id="tab-controls" role="tabpanel" aria-labelledby="t-controls" hidden>
+    <div class="keys big-keys">
+      <kbd>Click</kbd> / hold: drop balls<br>
+      <kbd>Wheel</kbd>: zoom where you point (up to ×10) · <kbd>Z</kbd>: magnifier<br>
+      <kbd>Shift</kbd>+<kbd>Wheel</kbd>, <kbd>W</kbd><kbd>S</kbd> or <kbd>Space</kbd>+drag: scroll<br>
+      <kbd>Right-drag</kbd>: pan · <kbd>F</kbd>: fit width · <kbd>M</kbd>: mute · <kbd>F5</kbd>: save<br>
+      Red striped rock is TNT: hit it to blow a crater<br>
+      Touch: tap to drop, two fingers to pan and zoom
+    </div>
+      </section>
+    </div>
+    <footer class="sheet-foot"><button id="allReset" class="ghost" type="button">Reset all settings</button><button id="settingsDone" class="primary" type="button">Done</button></footer>
+  </div>
+</div>
+
+<div id="help" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+  <div class="sheet narrow">
+    <header class="sheet-head"><h2 id="helpTitle">How to play</h2><button id="helpClose" class="x" type="button" aria-label="Close">×</button></header>
+    <div class="sheet-body help">
+      <p><b>1. Drop balls.</b> Click or tap the ground. Hold to keep dropping, or press <b>Drop all</b>. Each ball costs 2 coins; when you are broke you still get a free ball every few seconds.</p>
+      <p><b>2. Dig.</b> Balls bounce, crack and break the rock. Every rock you break pays coins. Copper, silver and gold veins pay much more. Red striped TNT blows a crater.</p>
+      <p><b>3. Upgrade.</b> Spend coins on more balls, harder hits, bigger balls and an auto-dropper.</p>
+      <p><b>4. Go deep.</b> The ruler on the left shows the real depth in km. Each layer of the Earth hides its own glowing cave. Reach the center, 6,371 km down, to win.</p>
+      <p><b>Look closer:</b> zoom with the wheel or two fingers, and use the magnifier to see cracks up close.</p>
+    </div>
+    <footer class="sheet-foot"><span></span><button id="helpDone" class="primary" type="button">Got it</button></footer>
   </div>
 </div>
 <script type="module" src="./src/main.js"></script>

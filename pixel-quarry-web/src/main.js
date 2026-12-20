@@ -1,9 +1,10 @@
 // Boot: wires the game, the three.js view, the HTML interface and input together.
-import { DT, W, HOLD_RATE } from './config.js';
+import { DT, W, H } from './config.js';
 import { Game } from './core/game.js';
 import { View, MAX_ZOOM } from './render/view.js';
 import { Hud } from './ui/hud.js';
-import { startAudio, frameSounds, buySound, boomSound, setMuted, isMuted } from './audio/sfx.js';
+import { startAudio, frameSounds, buySound, boomSound, clickSound, setMuted, isMuted, suspendAudio, setMusicDepth, outputLevel } from './audio/sfx.js';
+import { loadSettings, saveSettings, applyAudio, SettingsUI } from './ui/settings.js';
 import { saveGame, loadGame, deleteSave, within } from './save/save.js';
 import { isOre, GOLD } from './core/materials.js';
 import { fmt } from './ui/format.js';
@@ -19,6 +20,8 @@ async function start(hotData = {}) {
   if (save) game.restore(save); else game.eco.load(saved.eco);
   game.generate(120, 0); // the first rows before the first frame
 
+  const settings = loadSettings();
+  applyAudio(settings);
   const view = new View(canvas, game);
   window.pq = { game, view }; // handy in the browser console: pq.game.eco.coins = 1e6
   const hud = new Hud(game, view, (id) => { if (game.eco.buy(id)) buySound(); });
@@ -49,21 +52,32 @@ async function start(hotData = {}) {
     catch { savedEl.textContent = 'Saving is not available in this browser'; savedEl.hidden = false; }
     saving = false;
   };
-  setInterval(() => doSave(false), 20000);
-  addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') doSave(false); });
-  addEventListener('pagehide', () => doSave(false));
+  setInterval(() => { if (settings.autosave) doSave(false); }, 20000);
+  addEventListener('visibilitychange', () => {
+    const hidden = document.visibilityState === 'hidden';
+    if (hidden && settings.autosave) doSave(false);
+    suspendAudio(hidden && settings.bgMute);
+  });
+  addEventListener('pagehide', () => { if (settings.autosave) doSave(false); });
   addEventListener('keydown', (e) => { if (e.code === 'F5' && !e.ctrlKey) { e.preventDefault(); doSave(true); } });
   document.getElementById('saveBtn').addEventListener('click', () => doSave(true));
-  const newBtn = document.getElementById('newBtn');
-  let armed = 0;
-  newBtn.addEventListener('click', async () => {
-    if (Date.now() - armed > 3000) { armed = Date.now(); newBtn.textContent = 'Tap again to restart'; setTimeout(() => { newBtn.textContent = 'New game'; }, 3000); return; }
-    fresh = true;
-    await within(2000, deleteSave());
-    location.reload();
-  });
+  for (const btn of [document.getElementById('newBtn'), document.getElementById('menuNew')]) {
+    let armed = 0;
+    btn.addEventListener('click', async () => {
+      clickSound();
+      if (Date.now() - armed > 3000) {
+        armed = Date.now(); btn.textContent = 'Press again to restart'; btn.classList.add('armed');
+        setTimeout(() => { btn.textContent = 'New game'; btn.classList.remove('armed'); }, 3000);
+        return;
+      }
+      fresh = true;
+      await within(2000, deleteSave());
+      location.reload();
+    });
+  }
   if (save) {
     document.getElementById('startBtn').dataset.label = 'Continue digging';
+    document.getElementById('menuNew').hidden = false;
     document.getElementById('lead').textContent = `Welcome back: ${new Intl.NumberFormat('en').format(save.mined)} rocks mined so far.`;
   }
 
@@ -133,13 +147,20 @@ async function start(hotData = {}) {
     if (e.code === 'Minus' || e.code === 'NumpadSubtract') view.setZoom(view.zoom / 1.25);
     if (e.code === 'KeyF') { view.zoom = view.fitWidth(); view.clampCamera(); }
     if (e.code === 'KeyM') toggleMute();
+    if (e.code === 'Escape' && started) { if (!help.hidden) closeHelp(); else if (overlay.hidden) openMenu(); else resume(); }
     if (e.code === 'Digit0') { view.camY = 0; view.clampCamera(); }
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => { keys.clear(); dropping = null; pointers.clear(); pan = null; });
 
   const muteBtn = document.getElementById('mute');
-  const toggleMute = () => { setMuted(!isMuted()); muteBtn.textContent = isMuted() ? 'Muted' : 'Sound'; muteBtn.setAttribute('aria-pressed', String(isMuted())); };
+  const paintMute = () => { muteBtn.setAttribute('aria-pressed', String(isMuted())); muteBtn.setAttribute('aria-label', isMuted() ? 'Unmute all sound' : 'Mute all sound'); };
+  const toggleMute = () => {
+    settings.mute.master = !settings.mute.master;
+    setMuted(settings.mute.master); saveSettings(settings); paintMute(); settingsUI?.refresh();
+    if (!isMuted()) { startAudio(); clickSound(); }
+  };
+  paintMute();
   muteBtn.addEventListener('click', toggleMute);
   document.getElementById('fitBtn').addEventListener('click', () => { view.zoom = view.fitWidth(); view.clampCamera(); });
   document.getElementById('zoomIn').addEventListener('click', () => view.setZoom(view.zoom * 1.4));
@@ -205,17 +226,54 @@ async function start(hotData = {}) {
     for (let k = 0; k < room; k++) if (!game.drop(lo + (hi - lo) * ((k + 0.5) / room) + (Math.random() - 0.5) * 6)) break;
   });
 
+  // ── main menu, pause, settings, help ───────────────────────────────────
+  // The game runs only while no menu or window is open.
+  let started = false, menuOpen = true;
   const startBtn = document.getElementById('startBtn');
+  const help = document.getElementById('help');
+  const fpsEl = document.getElementById('fps');
+  const sync = () => { running = started && !menuOpen && !settingsUI.isOpen && help.hidden; if (running) last = performance.now(); };
+  const applySettings = (st, what) => {
+    if (what === 'audio' || what === 'all') { applyAudio(st); paintMute(); }
+    view.setQuality(st.quality);
+    view.shakeOn = st.shake;
+    view.particles = { off: 0, low: 0.35, full: 1 }[st.particles] ?? 1;
+    fpsEl.hidden = !st.fps;
+  };
+  const settingsUI = new SettingsUI(settings, applySettings);
+  settingsUI.onClose = sync;
+  applySettings(settings, 'all');
+
+  const openMenu = () => {
+    menuOpen = true; overlay.hidden = false;
+    startBtn.textContent = 'Resume';
+    document.getElementById('menuNew').hidden = false;
+    document.getElementById('lead').textContent = `Paused. ${new Intl.NumberFormat('en').format(game.field.mined)} rocks mined so far.`;
+    sync(); clickSound(); startBtn.focus();
+  };
+  const resume = () => {
+    startAudio(); clickSound();
+    overlay.hidden = true; menuOpen = false; started = true;
+    sync();
+  };
+  const openHelp = () => { clickSound(); help.hidden = false; sync(); document.getElementById('helpDone').focus(); };
+  const closeHelp = () => { help.hidden = true; clickSound(); sync(); (overlay.hidden ? canvas : document.getElementById('menuHelp')).focus?.(); };
   startBtn.disabled = false;
   startBtn.textContent = startBtn.dataset.label || 'Start digging';
-  startBtn.addEventListener('click', () => {
-    startAudio();
-    overlay.hidden = true;
-    running = true;
-    last = performance.now();
-  });
+  startBtn.addEventListener('click', resume);
+  document.getElementById('menuSettings').addEventListener('click', () => { clickSound(); settingsUI.open('audio'); sync(); });
+  document.getElementById('settingsBtn').addEventListener('click', () => { clickSound(); settingsUI.open('audio'); sync(); });
+  document.getElementById('menuBtn').addEventListener('click', openMenu);
+  document.getElementById('menuHelp').addEventListener('click', openHelp);
+  document.getElementById('helpDone').addEventListener('click', closeHelp);
+  document.getElementById('helpClose').addEventListener('click', closeHelp);
+  help.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeHelp(); } });
+  help.addEventListener('click', (e) => { if (e.target === help) closeHelp(); });
+  // the Settings window shows a live output meter
+  const vu = document.getElementById('vu');
+  setInterval(() => { if (settingsUI.isOpen) vu.style.width = Math.round(outputLevel() * 100) + '%'; }, 60);
 
-  let idle = 1;
+  let idle = 1, fpsN = 0, fpsT = 0;
   view.renderer.setAnimationLoop((now) => {
     const frame = Math.min(0.1, (now - last) / 1000);
     last = now;
@@ -232,7 +290,7 @@ async function start(hotData = {}) {
 
     if (running) {
       if (dropping) {
-        if (performance.now() - (dropping.t || 0) > 220) dropAcc += frame * HOLD_RATE;
+        if (performance.now() - (dropping.t || 0) > 220) dropAcc += frame * settings.holdRate;
         while (dropAcc >= 1) { dropAcc--; game.drop(view.toField(dropping.x, dropping.y)[0]); }
       }
       acc += frame;
@@ -250,7 +308,7 @@ async function start(hotData = {}) {
 
     // floating coin numbers for ore, BOOM for TNT
     popWait -= frame;
-    if (running && popWait <= 0) {
+    if (running && settings.popups && popWait <= 0) {
       for (let e = 0; e < f.eventCount; e++) {
         const id = f.events[e * 3 + 2];
         if (!isOre(id)) continue;
@@ -262,7 +320,7 @@ async function start(hotData = {}) {
         break;
       }
     }
-    for (let i = 0; running && i < f.blastLog.length && i < 9; i += 3) {
+    for (let i = 0; running && settings.popups && i < f.blastLog.length && i < 9; i += 3) {
       const p = onScreen(f.blastLog[i], f.blastLog[i + 1]);
       if (p) popups.spawn(p[0], p[1], 'BOOM!', 'boom');
     }
@@ -270,6 +328,8 @@ async function start(hotData = {}) {
     updateLens();
     view.sync(frame);
     hud.update(frame);
+    setMusicDepth(view.camY / H);
+    if (settings.fps) { fpsN++; fpsT += frame; if (fpsT >= 0.5) { fpsEl.textContent = Math.round(fpsN / fpsT) + ' FPS'; fpsN = 0; fpsT = 0; } }
     if (game.wonAt && !winShown) showWin();
     f.clearEvents();
   });

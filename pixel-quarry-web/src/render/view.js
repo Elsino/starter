@@ -305,7 +305,10 @@ export class View {
     this.maxRatio = Math.min(window.devicePixelRatio || 1, phone ? 1.5 : 2);
     this.minRatio = 0.5;
     this.renderer.setPixelRatio(phone ? Math.min(this.maxRatio, 1) : this.maxRatio);
-    this.adaptive = true;
+    this.adaptive = true;      // set by the game loop: only while playing
+    this.autoQuality = true;   // the Quality setting: Auto, or a fixed level
+    this.shakeOn = true;       // Screen shake setting
+    this.particles = 1;        // Particles setting: 0 off, 0.35 low, 1 full
     this.perf = { t: 0, frames: 0, good: 0 };
     this.renderer.setClearColor(0x120c09);
     this.renderer.sortObjects = true;
@@ -542,6 +545,14 @@ export class View {
     this.debrisSize.value = Math.max(2, Math.min(14, zoom * 1.6)) * pr;
   }
 
+  /** Quality setting: 'auto' adapts; 'high', 'medium' and 'low' fix the render resolution. */
+  setQuality(q) {
+    this.autoQuality = q === 'auto';
+    const r = q === 'high' ? this.maxRatio : q === 'medium' ? Math.min(1, this.maxRatio) : q === 'low' ? 0.6 : null;
+    if (r && r !== this.renderer.getPixelRatio()) { this.renderer.setPixelRatio(r); if (this.w) this.renderer.setSize(this.w, this.h, false); }
+    this.perf.t = 0; this.perf.frames = 0; this.perf.good = 0;
+  }
+
   /** Lowers the render resolution when the frame rate drops, and raises it again when there is room. */
   adapt(dt) {
     const p = this.perf;
@@ -559,7 +570,7 @@ export class View {
   sync(dt) {
     const g = this.game, f = g.field, b = g.balls;
     this.time.value += dt;
-    if (dt > 0 && this.adaptive) this.adapt(dt);
+    if (dt > 0 && this.adaptive && this.autoQuality) this.adapt(dt);
 
     // upload changed chunks (at most 24 per frame)
     let uploads = 0;
@@ -590,7 +601,7 @@ export class View {
     }
 
     // impacts: a quick warm flash and a puff of dust in the color of what was hit
-    const hits = b.hits, hitChance = Math.min(1, 120 / Math.max(1, b.hitN));
+    const hits = b.hits, hitChance = Math.min(1, 120 / Math.max(1, b.hitN)) * this.particles;
     for (let h = 0; h < b.hitN; h++) {
       if (Math.random() > hitChance) continue;
       const x = hits[h * 3], y = hits[h * 3 + 1], st = hits[h * 3 + 2];
@@ -604,19 +615,20 @@ export class View {
     const bl = f.blastLog;
     for (let i = 0; i < bl.length; i += 3) {
       const x = bl[i], y = bl[i + 1], r = bl[i + 2];
+      if (this.shakeOn) this.shake = Math.max(this.shake, Math.min(1.2, 0.5 + bl.length * 0.05));
+      if (!this.particles) continue;
       this.spawnFx(this.flashState, x, y, 1.0, 0.7, 0.3, r, r * 4.5, 1.0, 0.35);
       this.spawnFx(this.flashState, x, y, 1.0, 0.95, 0.8, r * 0.5, r * 2, 1.0, 0.18);
       for (let k = 0; k < 14; k++) {
         const a = (k / 14) * Math.PI * 2;
         this.spawnFx(this.dustState, x + Math.cos(a) * r, y + Math.sin(a) * r, 0.45, 0.36, 0.3, r * 0.6, r * 1.6, 0.6, 0.9 + Math.random() * 0.5, 25);
       }
-      this.shake = Math.max(this.shake, Math.min(1.2, 0.5 + bl.length * 0.05));
     }
     this.updatePool(this.flashState, dt);
     this.updatePool(this.dustState, dt);
 
     // debris from this frame's broken pixels
-    const ev = f.events, chance = Math.min(1, 500 / Math.max(1, f.eventCount));
+    const ev = f.events, chance = Math.min(1, 500 / Math.max(1, f.eventCount)) * this.particles;
     for (let e = 0; e < f.eventCount; e++) {
       if (Math.random() > chance) continue;
       const k = this.dNext; this.dNext = (k + 1) % this.debrisMax;
@@ -639,6 +651,7 @@ export class View {
     // camera
     const hw = this.w / 2 / this.zoom, hh = this.h / 2 / this.zoom;
     let sx = 0, sy = 0;
+    if (!this.shakeOn) this.shake = 0;
     if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt * 3); sx = (Math.random() - 0.5) * this.shake * 8; sy = (Math.random() - 0.5) * this.shake * 8; }
     const cam = this.camera;
     cam.left = -hw; cam.right = hw; cam.top = hh; cam.bottom = -hh;
