@@ -31,7 +31,8 @@ function blip(freq, dur, type, vol) {
 /** Called once per frame with how many pixels broke and whether ore was among them. */
 export function frameSounds(broken, oreKind) {
   budget = 4;
-  if (broken > 0) blip(140 + Math.random() * 60 + Math.min(broken, 200), 0.05, 'triangle', Math.min(0.5, 0.08 + broken * 0.004));
+  // ball impact / digging thud (50% louder than before)
+  if (broken > 0) blip(140 + Math.random() * 60 + Math.min(broken, 200), 0.05, 'triangle', 1.5 * Math.min(0.5, 0.08 + broken * 0.004));
   if (oreKind === 10) blip(660 + Math.random() * 40, 0.12, 'sine', 0.25);
   if (oreKind === 11) blip(990 + Math.random() * 40, 0.14, 'sine', 0.25);
   if (oreKind === 12) { blip(1320, 0.18, 'sine', 0.3); blip(1760, 0.22, 'sine', 0.2); }
