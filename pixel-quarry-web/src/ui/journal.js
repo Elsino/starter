@@ -14,7 +14,7 @@ export function loadMeta() {
   return {
     world: m.world || 1, seed: m.seed || 0, shards: m.shards || 0, perks: m.perks || {}, relics: m.relics || {}, ach: m.ach || {},
     life: { mined: 0, earned: 0, balls: 0, time: 0, cores: 0, ...(m.life || {}) },
-    daily: m.daily || {}, facts: m.facts || {}, bestCore: m.bestCore || 0,
+    daily: m.daily || {}, facts: m.facts || {}, bestCore: m.bestCore || 0, expedition: typeof m.expedition === 'string' ? m.expedition : null,
   };
 }
 export function saveMeta(m) { try { localStorage.setItem(KEY, JSON.stringify(m)); } catch { /* not available */ } }

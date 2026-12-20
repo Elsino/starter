@@ -81,7 +81,8 @@ export class Field {
       let tx = -1, ty = by;
       if (below === AIR || (FALLS[id] && isFluid(below))) { tx = bx; ty = by + 1; }
       else if (id === SAND || isFluid(id)) {
-        const d = Math.random() < 0.5 ? -1 : 1;
+        this.flip = (Math.imul(this.flip || 1, 1103515245) + 12345) >>> 0;   // seeded, so a run replays exactly
+        const d = this.flip & 0x10000 ? -1 : 1;
         for (const dx of [d, -d]) {
           const sx = bx + dx;
           if (sx < 1 || sx >= BW - 1) continue;
@@ -219,18 +220,18 @@ export class Field {
   /** Hits the block that holds pixel (x, y). */
   damage(x, y, dmg) { return this.hitBlock(x >> BSHIFT, y >> BSHIFT, dmg); }
 
-  /** An explosion: blocks near the middle take 3× `power`, the ring around them `power`.
+  /** An explosion: 3× `power` in the middle, fading to 0.6× at the edge.
    *  Calls onBreak(id, y) for every block that breaks. Chains into other TNT. */
   explode(cx, cy, r, power, onBreak) {
     this.blastLog.push(cx, cy, r);
-    const inner2 = (r * 0.6) ** 2, r2 = r * r;
+    const r2 = r * r;
     const bx0 = Math.floor((cx - r) / BLOCK), bx1 = Math.floor((cx + r) / BLOCK);
     const by0 = Math.floor((cy - r) / BLOCK), by1 = Math.floor((cy + r) / BLOCK);
     for (let by = by0; by <= by1; by++) {
       for (let bx = bx0; bx <= bx1; bx++) {
         const dx = (bx + 0.5) * BLOCK - cx, dy = (by + 0.5) * BLOCK - cy, d2 = dx * dx + dy * dy;
         if (d2 > r2) continue;
-        const id = this.hitBlock(bx, by, Math.round(d2 < inner2 ? power * 3 : power));
+        const id = this.hitBlock(bx, by, Math.max(1, Math.round(power * (3 - 2.4 * Math.sqrt(d2) / r))));
         if (id) onBreak(id, by * BLOCK + BLOCK / 2);
       }
     }

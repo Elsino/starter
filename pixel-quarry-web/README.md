@@ -31,9 +31,10 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
 - **Hits by depth**: the top rows break in one hit; health grows with depth and with the material
   (soil, clay, mantle rock, molten iron, core iron, ores), and deeper blocks pay more
 - **Floors**: sealed layers of black glass (with a glowing ward line) split the ground into floors, and the
-  boss gates count as floors too. A seal can't be broken: dig out 65% of the floor above it, from wall to wall,
-  and it shatters with a bonus. A gate only starts taking damage once the floor above it is cleared. One deep
-  shaft no longer gets you anywhere. The bar at the top shows how much of the current floor is dug out
+  boss gates count as floors too. A seal can't be broken: each floor holds **3 glowing stability nodes**.
+  Break 2 of them **and** dig out 35% of the floor (40% further down, 45% at the bottom) and the seal shatters.
+  Clearing 65% and 90% of a floor pays extra bonuses. A gate only starts taking damage once the floor above it
+  is open. The bar at the top shows how much is dug and how many nodes are broken
 - **Speed counts**: hits do more damage the faster a ball moves (about ×1 at 300 px/s, up to ×2.5 near top
   speed), so a ball that falls a long way hits much harder; bombs blast harder the faster they land, and a
   falling drill slams its first strike in
@@ -175,6 +176,23 @@ Open http://localhost:8000. Edit any file in `src/` and refresh.
 
 In the browser console, `pq.game` and `pq.view` give you the live game (e.g. `pq.game.eco.coins = 1e6`).
 
+### Changes from the outside review (December 2026)
+An outside review of the game led to this round. The game before it is kept at git commit `2d7e67b`
+and as the separate "Pixel Quarry (Classic)" artifact, so you can compare or go back.
+- Floors: stability nodes and lower quotas (above); a run to the core now takes about 35 to 50 minutes
+- Weapon roles: the laser is the hard-rock and gate breaker, the bomb blasts about 2 blocks with falloff,
+  splitter children share one energy budget, the quake hits a fixed area, crit is capped at 30%,
+  cooldown cuts at 50%, cannons at 3
+- Onboarding: "tap anywhere to dig", the shop grows as you earn (only nearby upgrades show), a "Best next"
+  badge, one goal at a time, layer facts as small toasts, the daily challenge appears once you reach the mantle
+- Looks: continuous rock strata across blocks, quieter common rock, glowing nodes, flying coins, hit-stop on gates
+- Settings: quality presets (Low/Medium/High), a performance overlay (FPS p50/p95/p99, sim time, step-cap hits,
+  draw calls, uploads, save time), reduce motion, reduce flashing, interface size 100 to 150%, tap to keep dropping
+- Saves: a backup copy (the game falls back to it if the main save is damaged), export/import, one tab writes at a time
+- Rebirth: choose one of 3 expeditions (Fractured Earth, Iron Planet, Crystal Depths, Volcanic World, Ancient Earth)
+- Offline earnings use a smoothed 5-minute income; sound voices are capped and grouped
+- A local play log (Settings, Gameplay, Export) for playtests; nothing is sent anywhere
+
 ## Code layout
 ```
 src/
@@ -189,15 +207,19 @@ src/
     materials.js noise.js rng.js
   render/view.js       three.js: chunk textures + fake-3D shader, balls, debris, camera
   render/background.js sky, clouds and the glowing caverns behind the rock
-  ui/popups.js         floating coin numbers
+  ui/popups.js         floating coin numbers and flying coins
+  ui/playlog.js        local play log (localStorage) for playtests
   ui/hud.js            top bar, shop, minimap
   ui/settings.js       settings window and stored settings
   ui/journal.js        lasting progress (localStorage) and the Journal window
   audio/sfx.js         Web Audio mixer (channels, limiter, meter), sounds and music
-  save/save.js         IndexedDB save/load with gzip
+  save/save.js         IndexedDB save/load with gzip, backup slot, export/import, tab lock
   main.js              boot, input, main loop
 tools/
-  balance.mjs          a bot plays N minutes headless and prints the progress curve
+  balance.mjs          a bot plays N minutes headless and prints the progress curve (--profile, --seed)
+  balance-scenarios.mjs  every bot profile on several seeds, as a table
+  weapon-bench.mjs     coins and blocks per weapon at the same level and depth
+tests/                 node:test tests (economy, progression, determinism, save snapshot)
   build-single.mjs     bundles everything into dist/pixel-quarry.html
 ```
 
@@ -206,7 +228,15 @@ tools/
 node tools/balance.mjs 70     # 70 simulated minutes; the bot aims at the least-dug column of the current floor,
                               # uses every weapon and cannons, and reports each floor and gate
 ```
-Prints coins, blocks mined, deepest point and upgrade levels each minute. Change numbers in
+```bash
+npm test                              # unit tests
+node tools/balance-scenarios.mjs 90 3 # 5 bot profiles x 3 seeds
+node tools/weapon-bench.mjs           # weapon efficiency
+```
+Last scenario run (median minutes to the core): baseline 37, drill-heavy 25, bomb-heavy 43, auto 49, casual 52;
+every bot won, the longest gap between floors was 4 to 11 minutes.
+
+`balance.mjs` prints coins, blocks mined, deepest point and upgrade levels each minute. Change numbers in
 `src/core/economy.js` (`UPGRADES`, `recompute()`), block health and value in `src/core/materials.js` (`blockHp`, `depthValue`), then run it again.
 
 ## Licenses

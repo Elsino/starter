@@ -26,6 +26,8 @@ h1,h2,.num,button{font-family:"Lilita One",Nunito,system-ui,sans-serif;font-weig
 .pop.ore13{color:#9ff8ff;font-size:26px;text-shadow:0 2px 0 #0a3a4a,0 0 14px rgba(120,240,255,.8)}
 .pop.chest{color:#ffd34d;font-size:30px;text-shadow:0 3px 0 #4a2a06,0 0 18px rgba(255,200,60,.9)}
 .pop.crystal{color:#e2b6ff;font-size:34px;text-shadow:0 3px 0 #3a0a5a,0 0 20px rgba(200,120,255,.9)}
+.flycoin{position:fixed;z-index:30;width:16px;height:16px;pointer-events:none}
+.pop.node{color:#8ff7e6;font-size:24px;text-shadow:0 3px 0 #0b4a44,0 0 16px rgba(80,255,220,.8)}
 .pop.relic{color:#fff1d0;font-size:26px;text-shadow:0 3px 0 #5a4020,0 0 16px rgba(215,226,255,.8)}
 .pop.critter{color:#ffc27a;font-size:22px;text-shadow:0 2px 0 #4a2006,0 0 12px rgba(255,160,80,.7)}
 .pop.combo{color:#7ff0c8;font-size:28px;text-shadow:0 3px 0 #08382a,0 0 16px rgba(100,255,200,.7)}
@@ -147,7 +149,18 @@ body.stack-weapons #weapons{bottom:74px}
 @keyframes gbump{0%{box-shadow:0 0 0 0 rgba(140,220,255,.7),0 8px 24px rgba(0,0,0,.4)}100%{box-shadow:0 0 0 10px rgba(140,220,255,0),0 8px 24px rgba(0,0,0,.4)}}
 body.zen #gateBar{display:none!important}
 /* goals */
+body.ui-scaled #bar,body.ui-scaled #tools,body.ui-scaled #weapons,body.ui-scaled #gateBar,body.ui-scaled #toast,body.ui-scaled #panel{zoom:var(--ui-scale)}
+.file-btn{display:inline-flex;align-items:center;padding:0 12px;cursor:pointer;font:inherit;border-left:2px solid var(--line)}
+.set-h{font:18px "Lilita One",sans-serif;font-weight:400;margin:14px 0 4px;color:var(--gold)}
 #goals{display:grid;gap:6px;margin-bottom:12px}
+#goals:not(.all) .goal:nth-child(n+2){display:none}
+.goal-more{justify-self:start;background:none;border:0;color:var(--mute);font:800 12px Nunito,sans-serif;padding:2px 4px;cursor:pointer;text-decoration:underline dotted}
+.up{position:relative}.up[hidden],.grp[hidden],.paths[hidden]{display:none!important}
+.up.rec{border-color:#7ff0c8!important;box-shadow:0 0 0 1px #7ff0c8,0 0 14px rgba(127,240,200,.35)}
+.up.rec::after{content:"Best next";position:absolute;top:-8px;right:8px;font:800 10px Nunito,sans-serif;background:#7ff0c8;color:#0b2a22;border-radius:6px;padding:1px 6px}
+#digHint{position:absolute;z-index:6;pointer-events:none;transform:translate(-50%,-50%);display:grid;justify-items:center;gap:8px;font:20px "Lilita One",sans-serif;color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.5),0 0 12px rgba(0,0,0,.6)}
+#digHint i{width:46px;height:46px;border-radius:50%;border:3px solid #ffd34d;box-shadow:0 0 18px rgba(255,211,77,.6);animation:digPulse 1.2s ease-out infinite}
+@keyframes digPulse{0%{transform:scale(.6);opacity:1}100%{transform:scale(1.5);opacity:0}}
 .goal{display:grid;grid-template-columns:1fr auto;gap:2px 8px;align-items:baseline;padding:8px 10px;border-radius:10px;background:rgba(215,226,255,.05);border:1px solid rgba(200,214,255,.1);font:700 13px Nunito,sans-serif}
 .goal b{font:15px "Lilita One",sans-serif;font-weight:400;color:var(--gold);white-space:nowrap}
 .goal .meter{grid-column:1/-1;height:6px;margin-top:3px}
@@ -265,7 +278,7 @@ h2{margin:6px 0 8px;font-size:20px;color:var(--ink)}
 .ico svg .fill{fill:currentColor;stroke:none}
 #mute .x{display:none}#mute[aria-pressed=true] .x{display:block}#mute[aria-pressed=true] .w1,#mute[aria-pressed=true] .w2{display:none}
 #mute[aria-pressed=true]{color:#ff9d86!important;border-color:#ff9d86!important}
-#fps{position:absolute;right:12px;top:auto;bottom:62px;background:rgba(15,19,31,.85);border:1px solid var(--line);border-radius:8px;padding:2px 8px;font:700 13px Nunito,sans-serif;color:var(--cyan);pointer-events:none}
+#fps{position:absolute;right:12px;top:auto;bottom:62px;background:rgba(15,19,31,.88);border:1px solid var(--line);border-radius:8px;padding:4px 8px;font:700 12px/1.35 ui-monospace,Menlo,Consolas,monospace;color:var(--cyan);pointer-events:none;white-space:pre;z-index:7}
 
 /* main menu */
 .menu-btns{display:grid;gap:10px;width:min(320px,100%);margin:0 auto}
@@ -384,7 +397,7 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
   .grp h3,.grp p{grid-column:1/-1}
   #weapons{left:auto;right:6px;bottom:72px;flex-direction:column;gap:4px;padding:4px;border-radius:14px}
   #weapons{max-height:calc(100% - 150px);overflow-y:auto;scrollbar-width:none}
-  .wpn{width:50px;height:46px;flex:none;padding:2px 1px 4px}.wpn kbd{display:none}.wpn .wn{font-size:11px}.wpn .wc{font-size:9px}.wpn svg{width:18px;height:18px}
+  .wpn{width:52px;height:48px;flex:none;padding:2px 1px 4px}.wpn kbd{display:none}.wpn .wn{font-size:11px}.wpn .wc{font-size:9px}.wpn svg{width:18px;height:18px}
   #shopToggle{display:inline-flex!important;background:rgba(245,185,58,.14)!important;color:var(--gold)!important}
   #tools{left:6px;right:6px;bottom:6px;justify-content:space-between;gap:2px;padding:4px;border-radius:14px;overflow-x:auto;scrollbar-width:none}
   #tools button{padding:0 9px;font-size:15px;gap:5px;flex:none}
@@ -401,7 +414,7 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
   #showUi{right:6px;top:6px}
   #toast{top:auto;bottom:70px}
   #gateBar{top:auto;bottom:66px;width:calc(100% - 80px);left:8px;transform:none;padding:5px 10px 6px}
-  #gateBar b{font-size:16px}#gateBar small{display:none}
+  #gateBar b{font-size:16px}#gateBar small{font-size:11px;line-height:1.2}
   #journalBtn{display:none!important}
   #toast b{font-size:19px}
 }
@@ -427,6 +440,7 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
   <div id="weapons" role="radiogroup" aria-label="Weapon"></div>
   <div id="lens" hidden><span id="lensZoom">×6</span></div>
   <div id="toast" hidden></div>
+  <div id="digHint" hidden aria-hidden="true"><i></i><span>Tap anywhere to dig</span></div>
   <div id="saved" hidden>Saved</div>
   <div id="fps" hidden></div>
   <div id="tools" role="toolbar" aria-label="Game tools">
@@ -536,13 +550,23 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
         <label class="tog"><input type="checkbox" data-set="shake"><span class="sw"></span><span><b>Screen shake</b><small>For explosions and gold</small></span></label>
         <label class="tog"><input type="checkbox" data-set="popups"><span class="sw"></span><span><b>Coin numbers</b><small>Floating +coins when ore breaks</small></span></label>
         <label class="tog"><input type="checkbox" data-set="weather"><span class="sw"></span><span><b>Day, night and rain</b><small>The sky above the quarry changes over time</small></span></label>
-        <label class="tog"><input type="checkbox" data-set="fps"><span class="sw"></span><span><b>Show frame rate</b><small>A small FPS counter in the corner</small></span></label>
+        <label class="tog"><input type="checkbox" data-set="fps"><span class="sw"></span><span><b>Performance overlay</b><small>Frame times, simulation cost, balls, particles and draw calls in the corner</small></span></label>
+        <h3 class="set-h">Comfort</h3>
+        <label class="tog"><input type="checkbox" data-set="reduceMotion"><span class="sw"></span><span><b>Reduce motion</b><small>No screen shake, freeze frames or flying coins</small></span></label>
+        <label class="tog"><input type="checkbox" data-set="reduceFlash"><span class="sw"></span><span><b>Reduce flashing</b><small>Softer flashes from explosions and big hits</small></span></label>
+        <div class="set-row"><span><b>Interface size</b><small>Bigger buttons and text</small></span>
+          <div class="seg" data-set="uiScale" role="group" aria-label="Interface size"><button type="button" data-v="100">100%</button><button type="button" data-v="115">115%</button><button type="button" data-v="130">130%</button><button type="button" data-v="150">150%</button></div></div>
       </section>
       <section id="tab-gameplay" role="tabpanel" aria-labelledby="t-gameplay" hidden>
         <div class="set-row col"><span><b>Hold-to-drop speed</b><small>Balls per second while you hold the mouse or a finger down</small></span>
           <div class="rng-row"><input type="range" id="holdRate" class="rng" min="1" max="12" step="1" aria-label="Hold-to-drop speed"><output id="holdRateVal"></output></div></div>
+        <label class="tog"><input type="checkbox" data-set="tapToggle"><span class="sw"></span><span><b>Tap to keep dropping</b><small>One tap starts a steady stream of drops, the next tap stops it. No need to hold</small></span></label>
         <label class="tog"><input type="checkbox" data-set="haptics"><span class="sw"></span><span><b>Vibration</b><small>Phones buzz for blasts, treasure, gates and quakes</small></span></label>
         <label class="tog"><input type="checkbox" data-set="autosave"><span class="sw"></span><span><b>Autosave</b><small>Saves every 20 seconds and when you leave</small></span></label>
+        <div class="set-row"><span><b>Your save</b><small>Keep a copy as a file, or load one from another browser</small></span>
+          <div class="seg"><button type="button" id="exportSave">Export</button><label class="file-btn">Import<input type="file" id="importSave" accept="application/json,.json" hidden></label></div></div>
+        <div class="set-row"><span><b>Play log</b><small>Key moments of your games, kept only in this browser. Export it to share with the developer</small></span>
+          <div class="seg"><button type="button" id="exportLog">Export</button></div></div>
       </section>
       <section id="tab-controls" role="tabpanel" aria-labelledby="t-controls" hidden>
     <div class="keys big-keys">

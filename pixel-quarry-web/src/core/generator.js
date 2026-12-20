@@ -1,17 +1,19 @@
 // Seeded terrain made of 16×16 blocks: wavy layers, harder pockets, caves, ore veins and TNT.
-import { W, H, CS, CX, BLOCK, BSHIFT, BPC } from '../config.js';
+import { W, H, CS, CX, BLOCK, BSHIFT, BPC, BW } from '../config.js';
 import { makeNoise2D } from './noise.js';
 import {
   AIR, GRASS, TOPSOIL, CLAY, STONE, DEEP, MAGMA, COPPER, SILVER, GOLD, DIAMOND, TNT, CHEST, CRYSTAL, CORE, BEDROCK, blockHp,
-  SAND, GRAVEL, WATER, LAVA, FOSSIL, GATE, GATES, SEAL, SEAL_ROWS,
+  SAND, GRAVEL, WATER, LAVA, FOSSIL, GATE, GATES, SEAL, SEAL_ROWS, NODE, FLOORS, NODES_PER_FLOOR,
 } from './materials.js';
 
 const LAYER_MATS = [TOPSOIL, CLAY, STONE, DEEP, MAGMA];
 export const SPREAD = 10; // sideways steps a liquid block may take before it settles
 
 export class Generator {
-  constructor(seed) {
+  /** ex: an expedition's terrain changes (see EXPEDITIONS in progress.js): cave, tnt, ore, crystal, fossil, lava */
+  constructor(seed, ex = {}) {
     this.seed = seed;
+    this.ex = { cave: 0, tnt: 1, ore: 1, crystal: 1, fossil: 1, lava: 0, ...ex };
     this.nSurface = makeNoise2D(seed + 1);
     this.nLayer = makeNoise2D(seed + 2);
     this.nCave = makeNoise2D(seed + 3);
@@ -26,6 +28,17 @@ export class Generator {
     this.sealY = SEAL_ROWS.map((r) => r * BLOCK);
     this.openSeals = new Set();     // seal rows (block rows) already opened: new chunks there come out as air
     this.col = new Float32Array(6); // scratch: surface + 4 boundaries + bedrock floor
+    // stability nodes: for each floor, one block in each third of the field, 2 to 5 rows above the barrier
+    this.nodes = FLOORS.map((fl, k) => {
+      const list = [], third = (BW - 4) / NODES_PER_FLOOR;
+      for (let i = 0; i < NODES_PER_FLOOR; i++) {
+        const bx = 2 + Math.floor(third * i + 4 + this.hash((k * 7 + i) * BLOCK, 3 * BLOCK, 11) * (third - 8));
+        const by = fl.row - 2 - Math.floor(this.hash((k * 7 + i) * BLOCK, 5 * BLOCK, 12) * 4);
+        list.push({ bx, by });
+      }
+      return list;
+    });
+    this.nodeKeys = new Set(this.nodes.flat().map((n) => n.by * BW + n.bx));
   }
 
   /** Fills this.col with the surface and layer boundaries for the block column holding x.
@@ -54,6 +67,7 @@ export class Generator {
     // boss gates: armour right across the field, through rock and caves alike
     for (const gy of this.gateY) if (y >= gy && y < gy + 2 * BLOCK) return GATE;
     for (const sy of this.sealY) if (y >= sy && y < sy + BLOCK) return this.openSeals.has(sy / BLOCK) ? AIR : SEAL; // sealed floors between the bands
+    if (this.nodeKeys.has((y >> BSHIFT) * BW + (x >> BSHIFT))) return NODE;
     let id = y < surface + BLOCK ? GRASS : LAYER_MATS[layer];
     const depth01 = y / H;
     // loose sand near the top and gravel lower in the crust: they fall when you dig under them
@@ -67,17 +81,17 @@ export class Generator {
     // caves: stretched sideways, bigger deeper down, none right under the grass
     if (y > surface + 40) {
       const n = this.nCave(x * 0.0045, y * 0.009) * 0.75 + this.nCave2(x * 0.02, y * 0.02) * 0.25;
-      if (n > 0.62 - depth01 * 0.12) {
+      if (n > 0.62 - depth01 * 0.12 - this.ex.cave) {
         id = AIR;
         // some caves are flooded (in the crust) or full of lava (deep down): open them and it pours out
         const wz = this.nWater(x * 0.0032, y * 0.0032);
         if (y > surface + 90 && y < 1700 && wz > 0.32) id = WATER;
-        else if (y > 3300 && y < 4560 && wz < -0.3) id = LAVA;
+        else if (this.ex.lava ? y > 2300 && y < 4560 && wz < -0.12 : y > 3300 && y < 4560 && wz < -0.3) id = LAVA;
       }
     }
     // ore veins: bands where |noise| is near zero, inside "ore fields" that get more common deeper down
     if (id !== AIR && id !== WATER && id !== LAVA && y > surface + 20 && this.nPocket(x * 0.0025 + 50, y * 0.0025 + 50) > 0.45 - depth01 * 0.15) {
-      const v = this.nOre(x * 0.009, y * 0.009), wv = 0.045 + depth01 * 0.03;
+      const v = this.nOre(x * 0.009, y * 0.009), wv = (0.045 + depth01 * 0.03) * this.ex.ore;
       if (v > -wv && v < wv) {
         const k = this.nOreKind(x * 0.004, y * 0.004) + depth01 * 1.6 - 0.4;
         id = k < 0.15 ? COPPER : k < 0.75 ? SILVER : k < 1.35 ? GOLD : DIAMOND;
@@ -85,14 +99,15 @@ export class Generator {
     }
     // TNT blocks: from the clay down, scattered inside sparse "blast zones"
     const plain = id !== AIR && id !== BEDROCK && id !== CORE && id !== WATER && id !== LAVA;
-    if (plain && y > 700 && this.nTnt(x * 0.004 + 40, y * 0.004) > 0.4 && this.hash(x, y, 1) < 0.03) id = TNT;
+    if (plain && y > 700 && this.nTnt(x * 0.004 + 40, y * 0.004) > 0.4 && this.hash(x, y, 1) < 0.03 * this.ex.tnt) id = TNT;
     // rare finds, placed by a hash of the block so they are scattered evenly:
     // treasure chests pay out coins, power crystals start a damage frenzy
     if (plain && y > surface + 60) {
       const h = this.hash(x, y, 2);
+      const c1 = 0.0025 + 0.0012 * this.ex.crystal, c2 = c1 + 0.0015 * this.ex.fossil;
       if (h < 0.0025) id = CHEST;
-      else if (h < 0.0037 && y > 500) id = CRYSTAL;
-      else if (h < 0.0052 && y < 4850) id = FOSSIL;   // relics for the museum
+      else if (h < c1 && y > 500) id = CRYSTAL;
+      else if (h < c2 && y < 4850) id = FOSSIL;   // relics for the museum
     }
     return id;
   }

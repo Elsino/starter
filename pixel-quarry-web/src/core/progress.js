@@ -1,6 +1,6 @@
 // Things that last beyond one dig: relics for the museum, achievements, perks bought with
 // core shards after a rebirth, daily challenge rules and the fun facts for each real layer.
-import { defaultMods, BOMB_COST } from './economy.js';
+import { defaultMods, BOMB_COST, DRILL_COST } from './economy.js';
 
 // Relics hide in fossil blocks. Each layer has its own; the first find of each goes into the museum.
 export const RELICS = [
@@ -40,6 +40,24 @@ export function shardsFor(seconds, world) {
   return Math.round((5 + 120 / mins * 3) * (1 + 0.25 * (world - 1)));
 }
 
+// Expeditions: after reaching the center you pick one of three worlds to dig next. Each changes the
+// terrain (gen: see Generator) or the rules (hp, value, drill cost, relic pay), so a new world plays differently.
+export const EXPEDITIONS = [
+  { id: 'fractured', name: 'Fractured Earth', desc: 'Far more caves and TNT: chain reactions everywhere.', gen: { cave: 0.07, tnt: 2.5 } },
+  { id: 'iron', name: 'Iron Planet', desc: 'Rock is 40% tougher and pays 40% more. Drills cost half.', hp: 1.4, value: 1.4, drillHalf: true },
+  { id: 'crystal', name: 'Crystal Depths', desc: 'Ore veins twice as wide, and power crystals three times as common.', gen: { ore: 2, crystal: 3 } },
+  { id: 'volcanic', name: 'Volcanic World', desc: 'Big lava pockets from the upper mantle down. Everything pays 25% more.', gen: { lava: 1 }, value: 1.25 },
+  { id: 'ancient', name: 'Ancient Earth', desc: 'Three times as many fossils, and relics pay double.', gen: { fossil: 3 }, relicMul: 2 },
+];
+export const expedition = (id) => EXPEDITIONS.find((e) => e.id === id) || null;
+/** Three different expeditions to choose from (seeded, so the offer doesn't change on a reload). */
+export function expeditionChoices(seed) {
+  const list = [...EXPEDITIONS];
+  let h = seed >>> 0;
+  for (let i = list.length - 1; i > 0; i--) { h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0; const j = h % (i + 1); [list[i], list[j]] = [list[j], list[i]]; }
+  return list.slice(0, 3);
+}
+
 // Daily challenges: everyone gets the same world on the same day, with one twist, and ten minutes.
 export const DAILY_RULES = [
   { id: 'glass', name: 'Glass balls', desc: 'Balls hit twice as hard but break after half as many hits.' },
@@ -59,6 +77,12 @@ export function makeMods(meta, rule) {
   m.value = (1 + 0.15 * (p.pockets || 0)) * (1 + 0.01 * ach) * (1 + 0.25 * (w - 1));
   m.crit = 0.02 * (p.lucky || 0);
   m.recharge = 0.92 ** (p.charge || 0);
+  const ex = expedition(meta.expedition);
+  if (ex && (meta.world || 1) > 1) {
+    m.value *= ex.value || 1;
+    m.relicMul = ex.relicMul || 1;
+    if (ex.drillHalf) m.drillCost = Math.round(DRILL_COST / 2);
+  }
   if (rule) { // a daily challenge ignores your perks, so the day is fair
     Object.assign(m, defaultMods());
     if (rule.id === 'glass') { m.dmg = 2; m.energy = 0.5; }

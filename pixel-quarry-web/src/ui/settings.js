@@ -15,6 +15,10 @@ export const DEFAULTS = {
   autosave: true,
   haptics: true,         // phone vibration for big moments
   weather: true,         // day, night and rain in the sky
+  reduceMotion: typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches, // no shake, hit-stop or flying coins
+  reduceFlash: false,    // softer explosion and hit flashes
+  uiScale: 100,          // interface size, %: 100 | 115 | 130 | 150
+  tapToggle: false,      // a tap starts dropping and the next tap stops (no need to hold)
 };
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -145,8 +149,8 @@ export class SettingsUI {
     }
     for (const group of this.el.querySelectorAll('.seg[data-set]')) {
       const k = group.dataset.set, btns = [...group.querySelectorAll('button')];
-      const paint = () => btns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === this.s[k])));
-      btns.forEach((b) => b.addEventListener('click', () => { this.s[k] = b.dataset.v; paint(); clickSound(); this.changed(k); }));
+      const paint = () => btns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === String(this.s[k]))));
+      btns.forEach((b) => b.addEventListener('click', () => { this.s[k] = typeof DEFAULTS[k] === 'number' ? +b.dataset.v : b.dataset.v; paint(); clickSound(); this.changed(k); }));
       this.painters.push(paint); paint();
     }
     const hold = $('#holdRate'), holdOut = $('#holdRateVal');

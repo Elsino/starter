@@ -1,6 +1,6 @@
 // Saves the run in the browser (IndexedDB). Only changed chunks are stored, gzip-compressed;
 // everything else is rebuilt from the seed. If storage is blocked, saving is silently skipped.
-const DB = 'pixel-quarry', STORE = 'saves', KEY = 'slot1';
+const DB = 'pixel-quarry', STORE = 'saves', KEY = 'slot1', BACKUP = 'slot1-backup';
 
 function openDb() {
   return new Promise((resolve, reject) => {
@@ -49,13 +49,34 @@ export async function saveGame(game) {
   snap.blocks = await gzip(buf);
   delete snap.chunks;
   snap.savedAt = Date.now();
-  await tx('readwrite', (s) => s.put(snap, KEY));
+  // two generations: the previous save moves to the backup slot in the same transaction, so a bad
+  // or interrupted write can never take the last good save with it
+  await tx('readwrite', (s) => {
+    const prev = s.get(KEY);
+    prev.onsuccess = () => { if (prev.result) s.put(prev.result, BACKUP); s.put(snap, KEY); };
+    return prev;
+  });
   return snap;
 }
 
+/** True if a stored save looks whole enough to load. */
+function valid(snap) {
+  return !!snap && typeof snap === 'object' && Number.isFinite(snap.seed) && snap.eco && typeof snap.eco === 'object'
+    && Number.isFinite(snap.eco.coins) && (snap.version === 2 ? Array.isArray(snap.chunks) : snap.version === 3 && Array.isArray(snap.cis) && snap.blocks);
+}
+
+/** Loads the save; if it is damaged, the backup from the save before it. */
 export async function loadGame() {
-  const snap = await tx('readonly', (s) => s.get(KEY));
+  try {
+    const snap = await unpack(await tx('readonly', (s) => s.get(KEY)));
+    if (snap) return snap;
+  } catch { /* damaged: try the backup */ }
+  try { const b = await unpack(await tx('readonly', (s) => s.get(BACKUP))); if (b) b.fromBackup = true; return b; } catch { return null; }
+}
+
+async function unpack(snap) {
   if (!snap) return null;
+  if (!valid(snap)) throw new Error('damaged save');
   if (snap.version === 2) { // pixels
     snap.chunks = await Promise.all((snap.chunks || []).map(async (c) => ({
       ci: c.ci, mat: await gunzip(c.mat, snap.zipped), hp: u16(await gunzip(c.hp, snap.zipped)), wear: await gunzip(c.wear, snap.zipped),
@@ -78,7 +99,41 @@ export async function loadGame() {
 
 const u16 = (u8) => new Uint16Array(u8.slice().buffer); // block health is stored as 16-bit numbers
 
-export const deleteSave = () => tx('readwrite', (s) => s.delete(KEY));
+export const deleteSave = () => tx('readwrite', (s) => { s.delete(BACKUP); return s.delete(KEY); });
+
+// ── export and import: a save as a small text file you can keep or move to another browser ──
+const b64 = (u8) => { let t = ''; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
+const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+
+/** The stored save as JSON text (null if there is none). */
+export async function exportSave() {
+  const snap = await tx('readonly', (s) => s.get(KEY));
+  if (!snap) return null;
+  return JSON.stringify({ app: 'pixel-quarry', ...snap, blocks: snap.blocks ? b64(snap.blocks) : undefined });
+}
+
+/** Stores a save from exported text. Throws if the text is not a Pixel Quarry save. */
+export async function importSave(text) {
+  const data = JSON.parse(text);
+  if (data.app !== 'pixel-quarry') throw new Error('Not a Pixel Quarry save');
+  delete data.app;
+  if (typeof data.blocks === 'string') data.blocks = unb64(data.blocks);
+  if (!valid(data) || data.version !== 3) throw new Error('This save file is damaged or too old');
+  await unpack({ ...data, blocks: data.blocks.slice() }); // must decode before it replaces anything
+  await tx('readwrite', (s) => s.put(data, KEY));
+}
+
+/** Holds the save lock for this tab: only one open tab saves, so two tabs never overwrite each other.
+ *  Resolves to true if this tab may save. */
+export function claimSaveLock() {
+  if (!navigator.locks?.request) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    navigator.locks.request('pixel-quarry-save', { ifAvailable: true }, (lock) => {
+      resolve(!!lock);
+      return lock ? new Promise(() => {}) : null; // keep it until the tab closes
+    }).catch(() => resolve(true));
+  });
+}
 
 /** Resolves to the value, or to `fallback` if the promise fails or takes too long. */
 export function within(ms, promise, fallback = null) {

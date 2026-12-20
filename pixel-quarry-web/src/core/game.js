@@ -6,15 +6,17 @@ import { Generator } from './generator.js';
 import { Balls, BALL, BOMB, DRILL, BOMBLET, MAGNET, SPLIT } from './balls.js';
 import { Economy, WEAPONS } from './economy.js';
 import {
-  AIR, BEDROCK, CHEST, CRYSTAL, FOSSIL, GATES, GATE, SEAL, FLOORS, FLOOR_QUOTA, gateAtRow, STONE, DEEP, MAGMA, SOLID, LAVA, isOre, isFluid, blockHp, depthValue, kmAt, layerAt,
+  AIR, BEDROCK, CHEST, CRYSTAL, FOSSIL, GATES, GATE, SEAL, NODE, FLOORS, floorQuota, NODES_NEEDED, BAND_BONUS, HARDNESS, gateAtRow, STONE, DEEP, MAGMA, SOLID, LAVA, isOre, isFluid, blockHp, depthValue, kmAt, layerAt,
 } from './materials.js';
 import { RELICS, relicLayer } from './progress.js';
 
 const COMBO_STEPS = [50, 100, 250, 500, 1000, 2500, 5000, 10000];
 const LASER_RATE = 12; // burns per second
 const GATE_MAT = [STONE, DEEP, MAGMA];
-const QUAKE_MAX = 1400;
-export const CANNON_WEAPONS = ['ball', 'drill', 'split', 'bomb', 'magnet']; // the quake reaches at most this far (px) across the screen
+// the earthquake shakes a fixed patch of the world around where you aim (not the whole screen,
+// so zooming out does not make it stronger)
+export const QUAKE_W = 720, QUAKE_H = 480;
+export const CANNON_WEAPONS = ['ball', 'drill', 'split', 'bomb', 'magnet'];
 
 export class Game {
   /** opts: mods (economy modifiers), limit (seconds, for a daily challenge), startCoins */
@@ -22,7 +24,7 @@ export class Game {
     this.seed = seed;
     this.rand = mulberry32(seed ^ 0x9e3779b9);
     this.field = new Field();
-    this.gen = new Generator(seed);
+    this.gen = new Generator(seed, opts.terrain);
     this.balls = new Balls();
     this.eco = new Economy(opts.mods);
     if (opts.startCoins) this.eco.coins = opts.startCoins;
@@ -46,6 +48,7 @@ export class Game {
     this.focus = { x0: 0, y0: 0, x1: W, y1: 800 }; // what the player is looking at (set by the interface)
     this.settleAcc = 0;
     this.income = 0;       // coins per second from digging (bonuses left out), smoothed
+    this.income5 = 0;      // the same over about five minutes: what offline earnings are based on
     this.lastEarned = 0;
     this.bonus = 0;        // coins from bonuses: goals, chests, critters, relics, gates, combos
     this.hasRelic = () => false; // the interface tells the game which relics are already in the museum
@@ -58,6 +61,7 @@ export class Game {
     this.floor = 0;        // index into FLOORS of the first floor still sealed (FLOORS.length: all open)
     this.floorPct = 0;     // how much of the band above that floor is open, 0..1
     this.floorT = 0;
+    this.nodes = this.gen.nodes; // stability nodes, per floor: [{ bx, by }]
     this.cannons = [];     // launchers the player placed: { x, y, w (weapon), t (seconds to the next shot) }
   }
 
@@ -137,14 +141,46 @@ export class Game {
   /** The number players see for floor k (floors are counted from the surface, gates included). */
   floorNumber(k) { return k + 1; }
 
-  /** Checks the first sealed floor: opens it when its band is dug out far enough. */
+  /** Stability nodes of floor k already broken (a node in rock not yet generated counts as standing). */
+  nodesBroken(k) {
+    if (k >= FLOORS.length) return NODES_NEEDED;
+    const f = this.field;
+    let n = 0;
+    for (const { bx, by } of this.nodes[k]) if (f.ready[f.chunkOf(bx, by).ci] && f.block(bx, by) !== NODE) n++;
+    return n;
+  }
+
+  /** What floor k still needs: { pct, quota, nodes, need, ready }. */
+  floorNeeds(k = this.floor) {
+    const quota = floorQuota(k), nodes = this.nodesBroken(k), pct = k < FLOORS.length ? this.floorPct : 1;
+    return { pct, quota, nodes: Math.min(nodes, NODES_NEEDED), need: NODES_NEEDED, ready: pct >= quota && nodes >= NODES_NEEDED };
+  }
+
+  /** Checks the first sealed floor: opens it when enough of its band is dug out and two of its nodes are broken.
+   *  Also pays the extra bonuses for clearing a band (the current one and the one just above it) further. */
   checkFloor() {
     while (this.floor < FLOORS.length) {
       this.floorPct = this.bandOpen(this.floor);
-      if (this.floorPct < FLOOR_QUOTA) return;
+      this.bandBonus(this.floor, this.floorPct);
+      if (this.floorPct < floorQuota(this.floor) || this.nodesBroken(this.floor) < NODES_NEEDED) break;
       this.openFloor(this.floor++);
     }
-    this.floorPct = 1;
+    if (this.floor >= FLOORS.length) this.floorPct = 1;
+    if (this.floor > 0) this.bandBonus(this.floor - 1, this.bandOpen(this.floor - 1));
+  }
+
+  /** Pays the clearing bonuses of band k that `pct` has reached and that were not paid yet. */
+  bandBonus(k, pct) {
+    const paid = (this.stats.bandBonus ||= []);
+    let step = paid[k] || 0;
+    while (step < BAND_BONUS.length && pct >= BAND_BONUS[step]) {
+      const [top, bot] = this.bandRows(k), y = ((top + bot) / 2) * BLOCK;
+      const v = Math.round((step ? 30 : 15) * this.eco.blockValue(STONE, y) * depthValue(y));
+      this.payBonus(v);
+      this.notices.push({ type: 'cleared', x: W / 2, y, amount: v, pct: Math.round(BAND_BONUS[step] * 100), floor: this.floorNumber(k) });
+      step++;
+    }
+    paid[k] = step;
   }
 
   gateMax(i) { return [1100, 1600, 2000][i] * blockHp(GATE_MAT[i], GATES[i].row * BLOCK); }
@@ -184,7 +220,7 @@ export class Game {
     if (!this.eco.has(weapon)) weapon = 'ball';
     let n = 0;
     if (weapon === 'laser') n = this.fireLaser(x);
-    else if (weapon === 'quake') n = this.quake();
+    else if (weapon === 'quake') n = this.quake(1, null, x);
     else if (weapon === 'ball') n = this.dropBalls(x);
     else {
       const eco = this.eco, cost = eco.costOf(weapon);
@@ -245,20 +281,21 @@ export class Game {
       l.hy[c] = Math.min(H, by * BLOCK);
       if (id === AIR || id === BEDROCK) continue;
       const y = by * BLOCK + BLOCK / 2;
-      const broke = f.hitBlock(bx, by, Math.max(1, Math.round(eco.damage * eco.laserPower * eco.mul)));
+      // the laser is the tool for hard rock and armour: it hits harder the harder the block
+      const hard = id === GATE ? 2 : 1 + 0.25 * Math.max(0, HARDNESS[id] - 1);
+      const broke = f.hitBlock(bx, by, Math.max(1, Math.round(eco.damage * eco.laserPower * eco.mul * hard)));
       if (broke) eco.earn(eco.blockValue(broke, y));
     }
   }
 
-  /** The earthquake: every block in view (up to QUAKE_MAX across) takes a hit. */
-  quake(power = 1, rect = null) {
+  /** The earthquake: every block in a fixed patch (QUAKE_W × QUAKE_H) around x and the middle of the view takes a hit. */
+  quake(power = 1, rect = null, x = null) {
     const eco = this.eco;
     if (!rect) {
       if (this.quakeCharge < 1 || !eco.has('quake')) return 0;
       this.quakeCharge = 0;
-      const f = this.focus, cx = (f.x0 + f.x1) / 2, cy = (f.y0 + f.y1) / 2;
-      const hw = Math.min(QUAKE_MAX, f.x1 - f.x0) / 2, hh = Math.min(QUAKE_MAX, f.y1 - f.y0) / 2;
-      rect = { x0: cx - hw, y0: Math.max(0, cy - hh), x1: cx + hw, y1: cy + hh };
+      const f = this.focus, cx = Math.max(QUAKE_W / 2, Math.min(W - QUAKE_W / 2, x ?? (f.x0 + f.x1) / 2)), cy = (f.y0 + f.y1) / 2;
+      rect = { x0: cx - QUAKE_W / 2, y0: Math.max(0, cy - QUAKE_H / 2), x1: cx + QUAKE_W / 2, y1: cy + QUAKE_H / 2 };
       if (eco.aftershock) this.after = { t: 1.4, rect };
       this.stats.quakes++;
     }
@@ -462,10 +499,13 @@ export class Game {
     const sl = b.splits;
     for (let i = 0; i < sl.length; i += 5) {
       const n = eco.splitCount, gen = sl[i + 4];
+      // the balls of a burst share one energy budget: a bigger burst spreads wider, it doesn't hit much more
+      const share = Math.min(1, (2.4 + 0.25 * (n - 3)) / n);
       for (let k = 0; k < n; k++) {
         const a = -Math.PI / 2 + (k - (n - 1) / 2) * (2.4 / n);
         const kind = gen < eco.splitChain ? SPLIT : BALL;
         if (!b.spawn(sl[i], sl[i + 1] - 3, Math.cos(a) * 320 + sl[i + 2] * 0.2, Math.sin(a) * 320, eco, kind)) break;
+        b.energy[b.n - 1] *= share;
         if (kind === SPLIT) b.cool[b.n - 1] = gen + 1;
       }
       this.notices.push({ type: 'split', x: sl[i], y: sl[i + 1] });
@@ -527,6 +567,13 @@ export class Game {
       const id = f.events[e * 3 + 2], x = f.events[e * 3], y = f.events[e * 3 + 1];
       if (isOre(id)) { this.stats.ore++; this.stats.oreKinds[id] = (this.stats.oreKinds[id] || 0) + 1; }
       if (id === CHEST) { const v = eco.chestValue(y); this.payBonus(v); this.stats.chests++; this.notices.push({ type: 'chest', x, y, amount: v }); }
+      else if (id === NODE) {
+        const k = this.nodes.findIndex((list) => list.some((nd) => nd.bx === Math.floor(x / BLOCK) && nd.by === Math.floor(y / BLOCK)));
+        const v = Math.round(6 * eco.blockValue(STONE, y) * depthValue(y));
+        this.payBonus(v);
+        this.stats.nodes = (this.stats.nodes || 0) + 1;
+        this.notices.push({ type: 'node', x, y, amount: v, floor: k, broken: k >= 0 ? this.nodesBroken(k) : 0, need: NODES_NEEDED });
+      }
       else if (id === CRYSTAL) { this.frenzy += eco.frenzyTime; this.stats.crystals++; this.notices.push({ type: 'crystal', x, y, amount: eco.frenzyTime }); }
       else if (id === FOSSIL) {
         const r = this.pickRelic(y), v = Math.round(30 * depthValue(y) ** 2 * eco.mods.value);
@@ -553,6 +600,7 @@ export class Game {
     // income, smoothed over about half a minute
     const d = eco.earned - this.bonus - this.lastEarned; this.lastEarned = eco.earned - this.bonus;
     this.income += (d / dt - this.income) * Math.min(1, dt / 30);
+    this.income5 += (d / dt - this.income5) * Math.min(1, dt / 300);
     if ((this.goalT = (this.goalT || 0) + dt) > 0.5) { this.goalT = 0; this.checkGoals(); }
     if ((this.floorT += dt) > 0.5) { this.floorT = 0; this.checkFloor(); }
     if (this.notices.length > 60) this.notices.splice(0, this.notices.length - 60);
@@ -566,7 +614,7 @@ export class Game {
     }
     return {
       version: 2, seed: this.seed, time: this.time, wonAt: this.wonAt, eco: this.eco.toJSON(), mined: f.mined, deepest: f.deepest, weapon: this.weapon,
-      floor: this.floor, cannons: this.cannons.map((c) => ({ x: c.x, y: c.y, w: c.w })), gates: this.gates.map((g) => g.hp), stats: this.stats, goals: this.goals, income: this.income, bonus: this.bonus, active: [...f.active], chunks,
+      floor: this.floor, cannons: this.cannons.map((c) => ({ x: c.x, y: c.y, w: c.w })), gates: this.gates.map((g) => g.hp), stats: this.stats, goals: this.goals, income: this.income, income5: this.income5, bonus: this.bonus, active: [...f.active], chunks,
     };
   }
 
@@ -585,6 +633,7 @@ export class Game {
     if (save.stats) this.stats = { ...this.stats, ...save.stats };
     if (Array.isArray(save.goals) && save.goals.length) this.goals = save.goals.slice(0, 3);
     this.income = save.income || 0;
+    this.income5 = save.income5 ?? this.income;
     // floors opened before (an old save without floors opens every floor above its deepest point)
     const upTo = typeof save.floor === 'number' ? save.floor : FLOORS.filter((fl) => fl.row * BLOCK < (save.deepest || 0)).length;
     for (let k = 0; k < Math.min(upTo, FLOORS.length); k++) {
@@ -593,7 +642,7 @@ export class Game {
       else { this.gen.openSeals.add(fl.row); this.field.openSeal(fl.row, true); } // chunks generated before the restore
     }
     this.floor = Math.min(upTo, FLOORS.length);
-    if (Array.isArray(save.cannons)) this.cannons = save.cannons.slice(0, 8).map((c) => ({ x: +c.x || 0, y: +c.y || 0, w: CANNON_WEAPONS.includes(c.w) ? c.w : 'ball', t: 1 }));
+    if (Array.isArray(save.cannons)) this.cannons = save.cannons.slice(0, 4).map((c) => ({ x: +c.x || 0, y: +c.y || 0, w: CANNON_WEAPONS.includes(c.w) ? c.w : 'ball', t: 1 }));
     for (const c of save.chunks || []) {
       this.field.setChunk(c.ci, c.mat, c.hp, c.wear);
       this.field.touched[c.ci] = 1;

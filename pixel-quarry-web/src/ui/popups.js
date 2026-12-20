@@ -12,6 +12,26 @@ export class Popups {
     }
   }
 
+  /** A small coin that flies from (sx, sy) to the coin counter, so rewards visibly land in your purse. */
+  coin(sx, sy, target) {
+    if (!target || (this.flying || 0) >= 8) return;
+    const r = target.getBoundingClientRect(), el = document.createElement('i');
+    el.className = 'coin flycoin'; el.setAttribute('aria-hidden', 'true');
+    el.style.left = sx + 'px'; el.style.top = sy + 'px';
+    document.body.appendChild(el);
+    this.flying = (this.flying || 0) + 1;
+    const dx = r.left + 14 - sx, dy = r.top + r.height / 2 - sy;
+    const a = el.animate([
+      { transform: 'translate(-50%,-50%) scale(.6)', opacity: 0 },
+      { transform: `translate(calc(-50% + ${dx * 0.15}px), calc(-50% + ${dy * 0.05 - 40}px)) scale(1.1)`, opacity: 1, offset: 0.25 },
+      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.7)`, opacity: 0.9 },
+    ], { duration: 650 + Math.random() * 200, easing: 'cubic-bezier(.5,0,.75,0)' });
+    a.onfinish = () => {
+      el.remove(); this.flying--;
+      target.animate([{ transform: 'scale(1.12)' }, { transform: 'scale(1)' }], { duration: 160 });
+    };
+  }
+
   spawn(sx, sy, text, kind) {
     const el = this.els[this.i];
     this.i = (this.i + 1) % this.els.length;

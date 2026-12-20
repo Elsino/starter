@@ -1,13 +1,13 @@
 // HTML interface over the canvas: top bar, upgrade shop, minimap.
 import { W, H, CX, DROP_COST, BW, BH } from '../config.js';
 import { UPGRADES, GROUPS, WEAPONS } from '../core/economy.js';
-import { COLOR, LAYERS, layerAt, AIR, kmAt, EARTH_KM, CENTER_Y, GATES, FLOORS, FLOOR_QUOTA } from '../core/materials.js';
+import { COLOR, LAYERS, layerAt, AIR, kmAt, EARTH_KM, CENTER_Y, GATES, FLOORS } from '../core/materials.js';
 import { fmt, fmtWhole, fmtKm } from './format.js';
 
 const $ = (id) => document.getElementById(id);
 // writes text only when it changed (saves the browser re-laying out the page ten times a second)
 const put = (el, txt) => { if (el._t !== txt) { el._t = txt; el.textContent = txt; } };
-const show = (el, on) => { if (el.hidden === on) el.hidden = !on; };
+const show = (el, on) => { on = !!on; if (el.hidden === on) el.hidden = !on; };
 
 // small line icons for the shop (24×24, drawn with currentColor)
 const ICONS = {
@@ -151,7 +151,9 @@ export class Hud {
     const g = this.game, key = g.goals.map((x) => x.text).join('|');
     if (key !== this.goalsKey) {
       this.goalsKey = key;
-      this.goalsEl.innerHTML = g.goals.map((x, i) => `<div class="goal"><span></span><b id="gp-${i}"></b><div class="meter"><i id="gm-${i}"></i></div></div>`).join('');
+      this.goalsEl.innerHTML = g.goals.map((x, i) => `<div class="goal"><span></span><b id="gp-${i}"></b><div class="meter"><i id="gm-${i}"></i></div></div>`).join('')
+        + (g.goals.length > 1 ? `<button type="button" class="goal-more">${this.goalsEl.classList.contains('all') ? 'Show one goal' : `+${g.goals.length - 1} more goals`}</button>` : '');
+      this.goalsEl.querySelector('.goal-more')?.addEventListener('click', () => { this.goalsEl.classList.toggle('all'); this.goalsKey = ''; });
       g.goals.forEach((x, i) => { this.goalsEl.children[i].firstChild.textContent = x.text; });
     }
     g.goals.forEach((x, i) => {
@@ -174,13 +176,23 @@ export class Hud {
     } else if (g.floor < FLOORS.length) {
       const [top, bot] = g.bandRows(g.floor), y0 = top * 16, y1 = (bot + 2) * 16;
       if (y1 < v.camY - hh - 40 || y0 > v.camY + hh + 40) { show(this.gateEl, false); return; }
-      const fl = FLOORS[g.floor], k = Math.min(1, g.floorPct / FLOOR_QUOTA);
-      key = 'f' + g.floor + ':' + Math.round(k * 400);
+      const fl = FLOORS[g.floor], nd = g.floorNeeds();
+      // the bar fills 70% from digging and 30% from the stability nodes
+      const k = 0.7 * Math.min(1, nd.pct / nd.quota) + 0.3 * (nd.nodes / nd.need);
+      key = 'f' + g.floor + ':' + Math.round(k * 400) + ':' + nd.nodes;
       name = fl.gate >= 0 ? `${GATES[fl.gate].name} · locked` : `Floor ${g.floor + 1} · sealed`;
       width = 100 * k; cls = 'floor';
-      txt = `${Math.round(g.floorPct * 100)}% of ${Math.round(FLOOR_QUOTA * 100)}% dug out · clear it wall to wall to ${fl.gate >= 0 ? 'unlock the gate' : 'break the seal'}`;
+      const dug = nd.pct >= nd.quota ? `${Math.round(nd.quota * 100)}% dug out ✓` : `${Math.round(nd.pct * 100)}% of ${Math.round(nd.quota * 100)}% dug out`;
+      const nodes = nd.nodes >= nd.need ? `nodes ${nd.need}/${nd.need} ✓` : `break glowing nodes ${nd.nodes}/${nd.need}`;
+      txt = `${dug} · ${nodes} to ${fl.gate >= 0 ? 'unlock the gate' : 'break the seal'}`;
     } else { show(this.gateEl, false); return; }
     show(this.gateEl, true);
+    if (f.sealBumps && !this.sealTip) { // the first time a seal is hit, say what it needs
+      this.sealTip = true;
+      let seen = false;
+      try { seen = localStorage.getItem('pq-tip-seal') === '1'; localStorage.setItem('pq-tip-seal', '1'); } catch { /* private mode */ }
+      if (!seen) this.toast('A sealed floor', 'It cannot be broken. Dig out part of the floor above and smash 2 of its 3 glowing stability nodes to open it', 7);
+    }
     if (f.sealBumps) { f.sealBumps = 0; this.gateEl.classList.remove('bump'); void this.gateEl.offsetWidth; this.gateEl.classList.add('bump'); }
     if (key === this.gateKey) return;
     this.gateKey = key;
@@ -379,6 +391,43 @@ export class Hud {
     show(this.el.comboChip, g.combo >= 10);
     if (g.combo >= 10) put(this.el.combo, '×' + fmtWhole(g.combo));
     let any = false;
+    // the shop grows with you: a weapon's group shows once you own it or it is one of the next two to unlock,
+    // and an upgrade shows once it costs no more than a little over what you have earned so far
+    if ((this.shopT = (this.shopT || 0) - 0.1) <= 0) { // this part runs at 10 Hz
+      this.shopT = 0.5;
+      const next = GROUPS.filter((gr) => gr.id !== 'ball' && gr.id !== 'extra' && gr.id !== 'bots' && !eco.level[gr.id])
+        .map((gr) => UPGRADES.find((u) => u.id === gr.id)).filter(Boolean).sort((x, y) => eco.cost(x) - eco.cost(y)).slice(0, 2).map((u) => u.group);
+      const lvls = Object.values(eco.level).reduce((x, y) => x + y, 0), reach = Math.max(150, eco.earned * 0.6);
+      for (const gr of GROUPS) {
+        const vis = gr.id === 'ball' || (gr.id === 'extra' ? lvls >= 3 : gr.id === 'bots' ? eco.has('drill') : eco.level[gr.id] > 0 || next.includes(gr.id));
+        show($('grp-' + gr.id), vis);
+      }
+      let best = null;
+      for (const u of UPGRADES) {
+        const lv = eco.level[u.id], close = u.req ? eco.level[u.req[0]] >= u.req[1] - 1 : true;
+        const vis = lv > 0 || (close && !eco.locked(u) && eco.cost(u) <= reach) || (u.max === 1 && !u.spec && !u.needs);
+        show($('up-' + u.id), vis || !!(u.spec && close));
+        // best next buy: the cheapest affordable upgrade for something you own, favouring the weapon in your hand
+        if (vis && eco.canBuy(u) && !u.spec) {
+          const score = eco.cost(u) * (u.group === g.weapon ? 0.6 : 1) * (u.max === 1 ? 0.8 : 1);
+          if (!best || score < best.score) best = { u, score };
+        }
+      }
+      for (const h of document.querySelectorAll('#shop .paths')) {
+        let el = h.nextElementSibling, any = false;
+        for (; el; el = el.nextElementSibling) if (!el.hidden) any = true;
+        show(h, any);
+      }
+      if (this.rec !== best?.u.id) {
+        if (this.rec) $('up-' + this.rec)?.classList.remove('rec');
+        this.rec = best?.u.id;
+        if (this.rec) $('up-' + this.rec).classList.add('rec');
+        if (best && !this.firstBuyTip && eco.balls > 0 && lvls === 0) { // the very first upgrade you can afford
+          this.firstBuyTip = true;
+          this.toast('You can buy an upgrade', `${best.u.name}: ${best.u.desc(1)}. It glows in the upgrade list`, 5);
+        }
+      }
+    }
     for (const u of UPGRADES) {
       const lv = eco.level[u.id], maxed = lv >= u.max, why = eco.lockReason(u), locked = !!why;
       if (!maxed && eco.canBuy(u)) any = true;

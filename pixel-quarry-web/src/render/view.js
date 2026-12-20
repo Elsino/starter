@@ -74,7 +74,7 @@ const FRAG = /* glsl */`
   bool liquid(float id) { return id > 14.5 && id < 16.5; }   // water and lava: no slab, no side wall
   float solid(ivec2 c) { float r = rawId(c); return r > 0.002 && !liquid(floor(r * 255.0 + 0.5)) ? 1.0 : 0.0; }
   vec3 pal(float id) { return texelFetch(palette, ivec2(int(id), 0), 0).rgb; }
-  bool emissive(float id) { return (id > 5.5 && id < 6.5) || (id > 29.5 && id < 30.5) || (id > 22.5 && id < 23.5); }
+  bool emissive(float id) { return (id > 5.5 && id < 6.5) || (id > 29.5 && id < 30.5) || (id > 22.5 && id < 23.5) || (id > 26.5 && id < 27.5); }
 
   // per-material surface detail, baked once into a 4×3 atlas of 512×512 tiles (see BAKE), 4 texels per field pixel:
   // r = height (bumps), g = flow (molten iron, core), b = colour mix 1, a = colour mix 2 (grains, pebbles, nuggets)
@@ -89,6 +89,7 @@ const FRAG = /* glsl */`
     if (id < 23.5) return 6;                       // power crystal (facets)
     if (id < 24.5) return 3;                       // fossil in rock
     if (id < 26.5) return 9;                       // gate armour (scratched metal), sealed floors
+    if (id < 27.5) return 9;                       // stability node (metal socket)
     if (id < 30.5) return 8;                       // inner core
     return 9;                                      // bedrock
   }
@@ -104,8 +105,8 @@ const FRAG = /* glsl */`
     if (t == 0)      { a = vec3(0.12, 0.23, 0.05); b = vec3(0.30, 0.50, 0.13); k = vec3(0.66, 0.76, 0.33); }
     else if (t == 1) { a = vec3(0.24, 0.13, 0.07); b = vec3(0.52, 0.31, 0.17); k = vec3(0.72, 0.55, 0.38); }   // warm chestnut soil
     else if (t == 2) { a = vec3(0.42, 0.19, 0.11); b = vec3(0.70, 0.39, 0.23); k = vec3(0.86, 0.66, 0.50); }   // terracotta clay
-    else if (t == 3) { a = vec3(0.21, 0.24, 0.31); b = vec3(0.50, 0.55, 0.65); k = vec3(0.66, 0.62, 0.58); }   // slate-blue peridotite, warm flecks
-    else if (t == 4) { a = vec3(0.05, 0.14, 0.14); b = vec3(0.17, 0.38, 0.35); k = vec3(0.38, 0.60, 0.40); }   // deep olivine green
+    else if (t == 3) { a = vec3(0.15, 0.21, 0.29); b = vec3(0.40, 0.49, 0.58); k = vec3(0.50, 0.68, 0.70); }   // cool slate, teal crystal veins
+    else if (t == 4) { a = vec3(0.07, 0.20, 0.18); b = vec3(0.21, 0.39, 0.32); k = vec3(0.55, 0.70, 0.44); }   // dense olivine green, pale mineral flecks
     else if (t == 6) { a = vec3(0.19, 0.18, 0.19); b = vec3(0.43, 0.42, 0.43); k = min(vec3(1.0), pal(id) * 1.2); }
     else if (t == 9) { a = vec3(0.035, 0.03, 0.045); b = vec3(0.16, 0.15, 0.18); k = vec3(0.36, 0.34, 0.42); }
     else if (t == 10) { a = vec3(0.60, 0.47, 0.29); b = vec3(0.84, 0.71, 0.47); k = vec3(0.96, 0.88, 0.68); }
@@ -185,30 +186,47 @@ const FRAG = /* glsl */`
         if (bl.y < edge) grassTop = true; else t = 1;
         if (!grassTop) id = 2.0;
       }
-      // every block shows its own 64×64-texel patch of its material
-      vec2 q = bl * TEX + floor(vec2(bh, bh2) * 8.0) * 64.0;
+      // common rock is one continuous stone in world space (no pattern restarting at every block);
+      // finds and special blocks keep their own patch so each reads as one object
+      bool plain = (t >= 1 && t <= 4) || t == 10 || t == 11;
+      vec2 q = plain ? p * TEX : bl * TEX + floor(vec2(bh, bh2) * 8.0) * 64.0;
       vec2 dgx = dFdx(p) * TEX, dgy = dFdy(p) * TEX;
       float fp = max(1.0, max(length(dgx), length(dgy)));
+      float px = fwidth(p.x), far = smoothstep(0.7, 3.0, px);   // world pixels per screen pixel: fade fine detail when zoomed out
       vec4 d0 = tex(t, q, dgx, dgy);
       // bumps from the height map (sampled one footprint apart, so they fade out smoothly when zoomed out)
       float hx = tex(t, q + vec2(fp, 0.0), dgx, dgy).r, hy = tex(t, q + vec2(0.0, fp), dgx, dgy).r;
-      vec2 bump = vec2(hx - d0.r, hy - d0.r) / fp * TEX * 1.1;
+      vec2 bump = vec2(hx - d0.r, hy - d0.r) / fp * TEX * 1.1 * (1.0 - 0.6 * far);   // fine grain fades when zoomed out
       // block edges: a wide rounded lip where the block faces open space, a chamfer against other rock,
       // a fine one inside a vein of the same rock; plus a gentle dome so every block reads as its own tile
       vec2 e1 = 16.0 - bl;
-      float px = fwidth(p.x), far = smoothstep(0.7, 3.0, px);   // world pixels per screen pixel: fade fine detail when zoomed out
-      vec4 wid = mix(mix(vec4(2.4), vec4(1.5), same), vec4(4.5), open);
-      vec4 amp = mix(mix(vec4(1.15), vec4(0.7), same), vec4(1.9), open);
+      vec4 wid = mix(mix(vec4(2.0), vec4(1.2), same), vec4(4.5), open);
+      vec4 amp = mix(mix(vec4(0.45), vec4(0.18), same), vec4(1.9), open);    // intact neighbours: a faint joint, not a tile edge
       vec4 sl = amp * (1.0 - smoothstep(vec4(0.0), wid, vec4(bl.x, e1.x, bl.y, e1.y))) * mix(vec4(1.0 - far), vec4(1.0), open);
       vec2 ch = vec2(sl.x - sl.y, sl.z - sl.w);
-      vec2 dome = (bl - 8.0) * (0.014 * (1.0 - far));
+      vec2 dome = (bl - 8.0) * ((plain ? 0.004 : 0.014) * (1.0 - far));
       float seam = mix(smoothstep(0.0, max(0.7, px), min(min(bl.x, e1.x), min(bl.y, e1.y))), 1.0, 0.75 * far);
+      float openNear = max(max(open.x, open.y), max(open.z, open.w));
+      if (plain) seam = mix(seam, 1.0, 0.65 * (1.0 - openNear));               // joints inside solid rock stay quiet
       vec3 n = normalize(vec3(dome.x - ch.x - bump.x, dome.y - ch.y - bump.y, 1.0));
       vec3 L = normalize(LIGHT), Hv = normalize(L + vec3(0.0, 0.0, 1.0));
       float diff = max(dot(n, L), 0.0);
       float ao = mix(0.6, 1.05, d0.r) * (0.5 + 0.5 * seam);
 
-      vec3 c = albedo(t, id, d0) * (0.92 + 0.16 * bh) * mix(vec3(1.05, 0.99, 0.93), vec3(0.95, 1.0, 1.06), bh2);
+      vec4 dd = d0; if (plain) dd.b = mix(d0.b, 0.5, 0.5 * far);              // less speckle far away
+      vec3 c = albedo(t, id, dd);
+      if (plain) {
+        // geological strata: wavy bands a few blocks tall that run across many blocks, fading in and out
+        float warp = 22.0 * sin(p.x * 0.0031 + 1.3) + 9.0 * sin(p.x * 0.011 + p.y * 0.002) + 4.0 * sin(p.x * 0.037);
+        float yy = p.y + warp;
+        float band = sin(yy * 0.093) * 0.6 + sin(yy * 0.041 + 2.0) * 0.4;      // two band widths, about 4 and 9 blocks
+        float reach = 0.55 + 0.45 * sin(p.x * 0.0047 + yy * 0.006 + 0.8);       // bands come and go across the field
+        float st = band * reach;
+        vec3 warm = t == 3 ? vec3(0.46, 0.64, 0.66) : t == 4 ? vec3(0.6, 0.72, 0.45) : vec3(0.95, 0.75, 0.5);
+        c *= 1.0 + 0.11 * st;
+        c = mix(c, c * warm * 1.6, 0.12 * smoothstep(0.55, 0.95, st));       // the light bands carry a mineral tint
+        c *= 0.97 + 0.06 * bh;                                                // only a whisper of per-block difference
+      } else c *= (0.92 + 0.16 * bh) * mix(vec3(1.05, 0.99, 0.93), vec3(0.95, 1.0, 1.06), bh2);
       float specK = t == 6 ? 0.25 + 0.9 * d0.a : t == 4 ? 0.05 + 0.4 * d0.a : t == 2 ? 0.1 : t == 3 ? 0.08 + 0.12 * d0.a : 0.05;
       float shin = t == 6 ? 46.0 : 20.0;
       bool glow = emissive(id);
@@ -273,6 +291,18 @@ const FRAG = /* glsl */`
         rune = (1.0 - smoothstep(0.35, 0.9, abs(bl.y - 8.0))) * step(3.5, bl.x) * step(bl.x, 12.5) * (0.55 + 0.45 * sin(time * 2.4 + p.x * 0.03));
         c = mix(c, c * 0.3, 1.0 - smoothstep(0.9, 1.5, abs(bl.y - 8.0)));
         specK = 0.7; shin = 40.0;
+      } else if (id > 26.5 && id < 27.5) {                                                    // stability node: a glowing core in a metal socket
+        c = mix(vec3(0.08, 0.1, 0.12), vec3(0.24, 0.28, 0.32), d0.b) * (0.85 + 0.3 * d0.r);
+        vec2 dq = bl - 8.0;
+        float dia = abs(dq.x) + abs(dq.y);                                                     // a diamond-shaped core
+        float beat = 0.5 + 0.5 * sin(time * 3.2 + bIdx.x * 0.7);
+        float core = 1.0 - smoothstep(4.6, 5.4, dia);
+        c = mix(c, mix(vec3(0.1, 0.75, 0.65), vec3(0.75, 1.0, 0.95), smoothstep(4.5, 0.5, dia)), core);
+        runeCol = vec3(0.3, 1.0, 0.85);
+        rune = core * (0.35 + 0.65 * beat) + (1.0 - smoothstep(0.3, 0.9, abs(dia - 6.6))) * 0.6 * beat;
+        vec2 ro = dq - sign(dq) * 5.8;                                                         // corner bolts
+        c = mix(c, vec3(0.55, 0.6, 0.62), 1.0 - smoothstep(0.8, 1.3, length(ro)));
+        specK = 0.8; shin = 50.0;
       } else if (id > 25.5 && id < 26.5) {                                                    // sealed floor: black glass with a glowing ward
         c = mix(vec3(0.04, 0.035, 0.07), vec3(0.17, 0.14, 0.27), d0.b) * (0.8 + 0.4 * d0.r);
         vec2 fq = abs(fract(bl / 8.0) - 0.5);                                                  // cut facets, four per block
@@ -332,7 +362,7 @@ const FRAG = /* glsl */`
         col += rimCol * rim * 0.16 * (0.4 + 0.6 * smoothstep(300.0, 1200.0, p.y));
         col += c * ballLight(p, n);
       }
-      bool special = (id > 9.5 && id < 13.5) || (id > 20.5 && id < 24.5);
+      bool special = (id > 9.5 && id < 13.5) || (id > 20.5 && id < 24.5) || (id > 26.5 && id < 27.5);
       if ((id > 9.5 && id < 13.5) || (id > 22.5 && id < 23.5))
         col += 0.6 * step(0.995, hash(floor(p * 2.0) + floor(time * 4.0))) * d0.a;            // ore glints
       // zoomed far out: richer colours, and ore and finds light up so they still stand out
@@ -919,6 +949,7 @@ export class View {
 
   /** One soft point: grows from size s0 to s1 and fades out over `life` seconds. */
   spawnFx(p, x, y, r, g, b, s0, s1, a0, life, vy = 0) {
+    if (this.reduceFlash) { a0 *= 0.4; s1 *= 0.7; }   // comfort setting: softer flashes
     const k = p.next; p.next = (k + 1) % p.n;
     p.pos[k * 3] = x; p.pos[k * 3 + 1] = -y; p.pos[k * 3 + 2] = 0;
     p.col[k * 3] = r; p.col[k * 3 + 1] = g; p.col[k * 3 + 2] = b;
@@ -980,7 +1011,11 @@ export class View {
   /** Quality setting: 'auto' adapts; 'high', 'medium' and 'low' fix the render resolution. */
   setQuality(q) {
     this.autoQuality = q === 'auto';
-    const r = q === 'high' ? this.maxRatio : q === 'medium' ? Math.min(1, this.maxRatio) : q === 'low' ? 0.6 : null;
+    // presets: resolution cap, how many balls light the rock, and a cap on cosmetic particles.
+    // Low still looks designed: full resolution up to 1×, just fewer lights and particles.
+    this.lightMax = q === 'low' ? 2 : q === 'medium' ? 4 : 8;
+    this.fxBudget = q === 'low' ? 0.35 : q === 'medium' ? 0.7 : 1;
+    const r = q === 'high' ? Math.min(2, this.maxRatio) : q === 'medium' ? Math.min(1.5, this.maxRatio) : q === 'low' ? Math.min(1, this.maxRatio) : null;
     if (r && r !== this.renderer.getPixelRatio()) { this.renderer.setPixelRatio(r); if (this.w) this.renderer.setSize(this.w, this.h, false); }
     this.perf.t = 0; this.perf.frames = 0; this.perf.good = 0;
   }
@@ -1014,8 +1049,9 @@ export class View {
         const dx = b.px[i] - cx, dy = b.py[i] - cy;
         if (dx > hw || dx < -hw || dy > hh || dy < -hh || b.py[i] < 200) continue;
         const d = dx * dx + dy * dy;
-        if (m === 8 && d >= dd[7]) continue;
-        let k = m < 8 ? m++ : 7;
+        const mx = this.lightMax || 8;
+        if (m === mx && d >= dd[mx - 1]) continue;
+        let k = m < mx ? m++ : mx - 1;
         while (k > 0 && dd[k - 1] > d) { dd[k] = dd[k - 1]; pick[k] = pick[k - 1]; k--; }
         dd[k] = d; pick[k] = i;
       }

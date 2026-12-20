@@ -7,13 +7,14 @@ import { startAudio, frameSounds, buySound, boomSound, clickSound, setMuted, isM
   critSound, drillSound, bombDropSound, chestSound, crystalSound, comboSound, setLaserHum, laserWobble,
   splitSound, splashSound, slideSound, critterSound, relicSound, goalSound, achievementSound, quakeSound, gateSound } from './audio/sfx.js';
 import { loadSettings, saveSettings, applyAudio, SettingsUI } from './ui/settings.js';
-import { saveGame, loadGame, deleteSave, within } from './save/save.js';
+import { saveGame, loadGame, deleteSave, within, exportSave, importSave, claimSaveLock } from './save/save.js';
 import { isOre, GOLD, DIAMOND, GATES, LAYERS, WORLD, layerAt, kmAt } from './core/materials.js';
 import { UPGRADES, WEAPONS, WEAPON_NAMES } from './core/economy.js';
-import { makeMods, dayKey, dailyRule, DAILY_SECONDS, startCoins, shardsFor, ACHIEVEMENTS, LAYER_FACTS, RELICS, PERKS, perkCost } from './core/progress.js';
+import { makeMods, dayKey, dailyRule, DAILY_SECONDS, startCoins, shardsFor, ACHIEVEMENTS, LAYER_FACTS, RELICS, PERKS, perkCost, expedition, expeditionChoices } from './core/progress.js';
 import { loadMeta, saveMeta, Journal } from './ui/journal.js';
 import { fmt, fmtWhole, fmtKm } from './ui/format.js';
 import { Popups } from './ui/popups.js';
+import { logEvent, flush as flushLog, playLog } from './ui/playlog.js';
 
 const MODE_KEY = 'pq-mode'; // set just before a reload: 'daily' starts the daily challenge
 const AWAY_CAP = 8 * 3600;  // offline earnings stop after 8 hours
@@ -30,10 +31,11 @@ async function start(hotData = {}) {
   const save = hotData.fresh || daily ? null : await within(2500, loadGame());
   const saved = save ? { zoom: hotData.zoom, camY: hotData.camY } : daily ? {} : hotData;
   // later worlds: tougher rock (and richer, through the mods)
-  WORLD.hpMul = daily ? (rule.id === 'heavy' ? 1.5 : 1) : 1 + 0.25 * (meta.world - 1);
+  const ex = !daily && meta.world > 1 ? expedition(meta.expedition) : null; // the world chosen at the last rebirth
+  WORLD.hpMul = daily ? (rule.id === 'heavy' ? 1.5 : 1) : (1 + 0.25 * (meta.world - 1)) * (ex?.hp || 1);
   const seed = daily ? today : (save && save.seed) || saved.seed || meta.seed || 20261220;
   const game = new Game(seed, {
-    mods: makeMods(meta, rule), limit: daily ? DAILY_SECONDS : 0,
+    mods: makeMods(meta, rule), limit: daily ? DAILY_SECONDS : 0, terrain: ex?.gen,
     startCoins: daily ? (rule.id === 'rich' ? 2000 : 30) : startCoins(meta.perks.rich || 0),
   });
   if (save) game.restore(save); else if (!daily) game.eco.load(saved.eco);
@@ -59,6 +61,7 @@ async function start(hotData = {}) {
   const hud = new Hud(game, view, (id) => {
     if (!game.eco.buy(id)) return;
     buySound();
+    log(WEAPONS.includes(id) ? 'weapon_unlocked' : 'upgrade_purchased', { upgrade: id, level: game.eco.level[id] });
     // a new weapon is picked right away
     if (WEAPONS.includes(id)) { game.weapon = id; hud.toast(`${WEAPON_NAMES[id]} unlocked`, `Selected. Tap the ground to use it; switch with the weapon bar or keys 1–${WEAPONS.length}`, 4); }
     if (id === 'cannon') setPlacing(true);
@@ -84,7 +87,9 @@ async function start(hotData = {}) {
   };
   /** Uses the selected weapon at screen x, with its sound. */
   const useWeapon = (sx) => {
+    const first = game.eco.balls === 0;
     const n = game.drop(view.toField(sx, 0)[0]);
+    if (n && first) log('first_drop');
     if (n && game.weapon === 'bomb') bombDropSound();
     return n;
   };
@@ -106,12 +111,37 @@ async function start(hotData = {}) {
   window.claude?.hot?.snapshot(() => (fresh || daily ? { fresh: true } : { seed: game.seed, eco: game.eco.toJSON(), zoom: view.zoom, camY: view.camY }));
 
   // ── saving (a daily challenge is never saved) ──────────────────────────
+  const ctxLog = () => ({ worldSeed: game.seed, world: meta.world, elapsedSeconds: Math.round(game.time), floor: game.floor, coins: Math.round(game.eco.coins), weapon: game.weapon, mined: game.field.mined });
+  const log = (e, extra) => { if (!daily) logEvent(e, { ...ctxLog(), ...extra }); };
+  log('session_start', { resumed: !!save, expedition: meta.expedition || null });
   const savedEl = document.getElementById('saved');
+  // only one tab saves: a second open tab plays but leaves the save alone
+  let mayWrite = true;
+  claimSaveLock().then((ok) => { mayWrite = ok; if (!ok) setTimeout(() => hud.toast('Open in another tab', 'This tab will not save, so the two cannot overwrite each other. Close the other tab to save here', 8), 1500); });
+  if (save?.fromBackup) setTimeout(() => hud.toast('Save restored from backup', 'The latest save was damaged, so the one before it was loaded', 6), 1500);
+  // export and import (Settings, Gameplay)
+  document.getElementById('exportSave')?.addEventListener('click', async () => {
+    await doSave(false);
+    const text = await exportSave().catch(() => null);
+    if (!text) { hud.toast('Nothing to export yet', 'Drop a ball first, then try again', 3); return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    a.download = `pixel-quarry-save-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  });
+  document.getElementById('importSave')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try { await importSave(await file.text()); fresh = true; location.reload(); }
+    catch (err) { hud.toast('Could not import', String(err.message || err), 5); }
+    e.target.value = '';
+  });
+  const perf = { ft: new Float32Array(240), n: 0, prev: 0, sim: 0, simMax: 0, capHits: 0, gen: 0, uploads: 0, t: 0, saveMs: 0, saveKb: 0 };
   let saving = false;
   const doSave = async (show) => {
-    if (saving || fresh || daily || game.eco.balls === 0) return;
+    if (saving || fresh || daily || !mayWrite || game.eco.balls === 0) return;
     saving = true;
-    try { await saveGame(game); if (show) { savedEl.textContent = 'Saved'; savedEl.hidden = false; setTimeout(() => { savedEl.hidden = true; }, 1400); } }
+    try { const t0 = performance.now(); const snp = await saveGame(game); perf.saveMs = performance.now() - t0; perf.saveKb = (snp?.blocks?.byteLength || 0) / 1024; if (show) { savedEl.textContent = 'Saved'; savedEl.hidden = false; setTimeout(() => { savedEl.hidden = true; }, 1400); } }
     catch { savedEl.textContent = 'Saving is not available in this browser'; savedEl.hidden = false; }
     saving = false;
   };
@@ -122,7 +152,13 @@ async function start(hotData = {}) {
     if (hidden) saveMeta(meta);
     suspendAudio(hidden && settings.bgMute);
   });
-  addEventListener('pagehide', () => { if (settings.autosave) doSave(false); saveMeta(meta); });
+  addEventListener('pagehide', () => { if (settings.autosave) doSave(false); saveMeta(meta); log('session_end'); flushLog(); });
+  document.getElementById('exportLog')?.addEventListener('click', () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([playLog()], { type: 'application/json' }));
+    a.download = `pixel-quarry-playlog-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  });
   addEventListener('keydown', (e) => { if (e.code === 'F5' && !e.ctrlKey) { e.preventDefault(); doSave(true); } });
   document.getElementById('saveBtn').addEventListener('click', () => doSave(true));
   /** Reloads into normal play or into the daily challenge (the current dig is saved first). */
@@ -148,6 +184,8 @@ async function start(hotData = {}) {
       location.reload();
     });
   }
+  // the daily challenge stays out of the way until you know the game: it shows once you reach the mantle
+  if (!daily && !meta.ach?.mantle && !meta.ach?.gate1 && (meta.world || 1) < 2) document.getElementById('menuDaily').hidden = true;
   const lead = document.getElementById('lead');
   if (daily) {
     document.getElementById('startBtn').dataset.label = 'Start the challenge';
@@ -159,7 +197,7 @@ async function start(hotData = {}) {
     document.getElementById('startBtn').dataset.label = 'Continue digging';
     document.getElementById('menuNew').hidden = false;
     lead.textContent = `Welcome back: ${new Intl.NumberFormat('en').format(save.mined)} rocks mined so far${meta.world > 1 ? ` in world ${meta.world}` : ''}.`;
-  } else if (meta.world > 1) lead.textContent = `World ${meta.world}: a new map, with tougher rock that pays more. Your perks come with you.`;
+  } else if (meta.world > 1) lead.textContent = `World ${meta.world}${ex ? `: ${ex.name}. ${ex.desc}` : ': a new map, with tougher rock that pays more.'} Your perks come with you.`;
 
   // ── input ──────────────────────────────────────────────────────────────
   const pointers = new Map();
@@ -175,6 +213,8 @@ async function start(hotData = {}) {
     pointers.set(e.pointerId, { x, y });
     if (e.pointerType === 'mouse' && (e.button !== 0 || keys.has('Space'))) { pan = { x, y, camX: view.camX, camY: view.camY }; return; }
     if (placing && pointers.size === 1) { if (running) placeCannon(x, y); return; }
+    // tap-to-toggle (accessibility): a tap while the stream is running stops it
+    if (settings.tapToggle && dropping?.latch && pointers.size === 1) { dropping = null; return; }
     // every press drops a ball right away (a quick tap can end before the next frame),
     // even a second finger: fast taps with two thumbs often overlap
     if (running) useWeapon(x);
@@ -184,7 +224,7 @@ async function start(hotData = {}) {
       pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), zoom: view.zoom, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, camX: view.camX, camY: view.camY };
       return;
     }
-    dropping = { x, y, t: performance.now() }; dropAcc = 0;
+    dropping = { x, y, t: performance.now(), latch: settings.tapToggle }; dropAcc = 0;
   });
   canvas.addEventListener('pointermove', (e) => {
     const [x, y] = local(e);
@@ -204,7 +244,7 @@ async function start(hotData = {}) {
   const up = (e) => {
     pointers.delete(e.pointerId);
     if (pointers.size < 2) { if (pinch) dropping = null; pinch = null; }
-    if (pointers.size === 0) { pan = null; dropping = null; }
+    if (pointers.size === 0) { pan = null; if (!dropping?.latch) dropping = null; }
   };
   canvas.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hover = null; });
   canvas.addEventListener('pointerup', up);
@@ -317,9 +357,8 @@ async function start(hotData = {}) {
     setMusicLayer(LAYERS.indexOf(layer));
     if (!LAYER_FACTS[layer.name] || meta.facts[layer.name] || !running) return false;
     meta.facts[layer.name] = 1; saveMeta(meta);
-    showCard(`Into the ${layer.name.toLowerCase()}`,
-      `<p class="fact-km">${fmtWhole(layer.km)} km below sea level</p><p>${esc(LAYER_FACTS[layer.name])}</p>`,
-      [{ label: 'Keep digging', primary: true, esc: true }]);
+    // a card that does not stop the dig: you can read it while the balls keep falling
+    hud.toast(`Into the ${layer.name.toLowerCase()} · ${fmtWhole(layer.km)} km`, LAYER_FACTS[layer.name], 10);
     return true;
   };
 
@@ -327,12 +366,12 @@ async function start(hotData = {}) {
   const offerAway = () => {
     if (!save || !save.savedAt || daily) return;
     const away = Math.min(AWAY_CAP, (Date.now() - save.savedAt) / 1000);
-    const amount = Math.floor((save.income || 0) * away * 0.5);
+    const amount = Math.floor((save.income5 ?? save.income ?? 0) * away * 0.5); // income over the last ~5 minutes, bonuses left out
     if (away > 60 && amount >= 1) {
       const h = Math.floor(away / 3600), m = Math.floor((away % 3600) / 60);
       showCard('While you were away…',
         `<p>Your quarry kept working for ${h ? `${h} h ` : ''}${m} min${game.eco.miners ? `, and your ${game.eco.miners > 1 ? `${game.eco.miners} robots` : 'robot'} kept digging` : ''}.</p><div class="big">+${fmt(amount)}</div><p class="tip">Half of your recent income, for up to 8 hours.</p>`,
-        [{ label: 'Collect', primary: true, esc: true, on: () => { game.eco.earn(amount); buySound(); } }]);
+        [{ label: 'Collect', primary: true, esc: true, on: () => { game.eco.earn(amount); buySound(); log('offline_claimed', { amount, awaySeconds: Math.round(away) }); } }]);
     }
   };
 
@@ -357,8 +396,19 @@ async function start(hotData = {}) {
   };
 
   // ── the journal: goals, achievements, museum, stats, rebirth ──────────
+  /** Rebirth: first choose one of three expeditions for the next world. */
   const rebirth = () => {
     if (!game.wonAt || daily) return;
+    const opts = expeditionChoices(game.seed + meta.world);
+    winEl.hidden = true;
+    journal.close?.();
+    showCard(`Choose world ${meta.world + 1}`,
+      `<p>Each expedition digs differently. Your perks and core shards come with you.</p>${opts.map((o) => `<p><b>${esc(o.name)}</b>: ${esc(o.desc)}</p>`).join('')}`,
+      [...opts.map((o, i) => ({ label: o.name, primary: i === 0, on: () => startWorld(o.id) })), { label: 'Not yet', esc: true }]);
+  };
+  const startWorld = (exId) => {
+    meta.expedition = exId;
+    log('rebirth_started', { expedition: exId, coreMinutes: +(game.wonAt / 60).toFixed(1) }); flushLog();
     meta.shards += shardsFor(game.wonAt, meta.world);
     meta.world++;
     meta.seed = 1 + Math.floor(Math.random() * 2 ** 30);
@@ -407,9 +457,32 @@ async function start(hotData = {}) {
   document.getElementById('keepBtn').addEventListener('click', () => { winEl.hidden = true; });
   document.getElementById('rebirthBtn').addEventListener('click', () => { clickSound(); rebirth(); });
 
+  // ── performance overlay: frame-time percentiles, simulation cost, budgets ──
+  const perfFrame = (now) => {
+    const d = perf.prev ? now - perf.prev : 16.7; perf.prev = now;
+    perf.ft[perf.n++ % perf.ft.length] = d;
+    perf.simMax = Math.max(perf.simMax * 0.98, perf.sim);
+    if ((perf.t += d) < 500) return;
+    perf.t = 0;
+    const m = Math.min(perf.n, perf.ft.length), sorted = Array.from(perf.ft.subarray(0, m)).sort((a, b) => a - b);
+    const q = (x) => sorted[Math.min(m - 1, Math.floor(m * x))].toFixed(1);
+    const avg = sorted.reduce((a, b) => a + b, 0) / m, info = view.renderer.info.render;
+    let debris = 0; for (let i = 0; i < view.debrisMax; i += 8) if (view.dLife[i] > 0) debris += 8;
+    fpsEl.textContent = [
+      `${Math.round(1000 / avg)} FPS · ${view.renderer.getPixelRatio().toFixed(2)}× res`,
+      `frame p50 ${q(0.5)} · p95 ${q(0.95)} · p99 ${q(0.99)} ms`,
+      `sim ${perf.sim.toFixed(1)} ms (peak ${perf.simMax.toFixed(1)}) · step cap hits ${perf.capHits}`,
+      `balls ${game.balls.n} · debris ~${debris} · lights ${view.lightMax}`,
+      `draw calls ${info.calls} · chunk uploads ${perf.uploads} /0.5s · gen ${perf.gen.toFixed(1)} ms`,
+      perf.saveMs ? `last save ${perf.saveMs.toFixed(0)} ms · ${perf.saveKb.toFixed(1)} KB` : 'not saved yet this session',
+    ].join('\n');
+    perf.uploads = 0;
+  };
+
   // ── main loop ──────────────────────────────────────────────────────────
   let running = false, acc = 0, last = performance.now();
   const popups = new Popups(document.getElementById('stage'));
+  const coinChip = document.getElementById('coinChip'), digHint = document.getElementById('digHint');
   let popWait = 0, drillWait = 0, splitWait = 0, splashWait = 0, slideWait = 0, buzzWait = 0, lastMoved = 0;
   const onScreen = (x, y) => {
     const sx = (x - view.camX) * view.zoom + view.w / 2, sy = (y - view.camY) * view.zoom + view.h / 2;
@@ -434,9 +507,13 @@ async function start(hotData = {}) {
   const sync = () => { running = started && !menuOpen && !settingsUI.isOpen && help.hidden && !journal?.isOpen && card.hidden; if (running) last = performance.now(); };
   const applySettings = (st, what) => {
     if (what === 'audio' || what === 'all') { applyAudio(st); paintMute(); }
+    view.shakeOn = st.shake && !st.reduceMotion;
+    view.reduceFlash = st.reduceFlash;
+    document.documentElement.style.setProperty('--ui-scale', String(st.uiScale / 100));
+    document.body.classList.toggle('ui-scaled', st.uiScale !== 100);
+    document.body.classList.toggle('calm', st.reduceMotion);
     view.setQuality(st.quality);
-    view.shakeOn = st.shake;
-    view.particles = { off: 0, low: 0.35, full: 1 }[st.particles] ?? 1;
+    view.particles = ({ off: 0, low: 0.35, full: 1 }[st.particles] ?? 1) * view.fxBudget; // the quality preset caps particles too
     view.back.weather = st.weather;
     fpsEl.hidden = !st.fps;
   };
@@ -490,10 +567,10 @@ async function start(hotData = {}) {
   }, 1000);
 
   // slow motion as the last block before the center breaks
-  let slow = null;
+  let slow = null, hitStop = 0;
   const coreFlash = document.createElement('div'); coreFlash.id = 'coreFlash'; document.body.append(coreFlash);
 
-  let idle = 1, fpsN = 0, fpsT = 0;
+  let idle = 1;
   view.renderer.setAnimationLoop((now) => {
     let frame = Math.min(0.1, (now - last) / 1000);
     last = now;
@@ -525,16 +602,23 @@ async function start(hotData = {}) {
         if (slow.t > 2.6) { showWin(); coreFlash.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 900, fill: 'forwards' }); }
       }
       if (dropping) {
-        if (performance.now() - (dropping.t || 0) > 220) dropAcc += frame * settings.holdRate;
+        if (dropping.latch || performance.now() - (dropping.t || 0) > 220) dropAcc += frame * settings.holdRate;
         while (dropAcc >= 1) { dropAcc--; useWeapon(dropping.x); }
       }
+      // hit-stop: a big moment (a gate or seal breaking) freezes the dig for a few hundredths of a second
+      if (hitStop > 0) { hitStop -= frame; if (!settings.reduceMotion) frame = 0; }
       acc += frame;
       // at most 4 steps a frame: after a long stall the game slows down a moment instead of freezing to catch up
-      for (let k = 0; acc >= DT && k < 4; k++) { game.step(DT); acc -= DT; }
-      if (acc > DT) acc = 0;
+      const s0 = performance.now();
+      let k = 0;
+      for (; acc >= DT && k < 4; k++) { game.step(DT); acc -= DT; }
+      if (acc > DT) { acc = 0; perf.capHits++; }   // the step cap was hit: the dig ran a little slower than real time
+      perf.sim = performance.now() - s0;
       if (game.over && !dailyDone) endDaily();
     }
+    const g0 = performance.now();
     game.generate(5, Math.floor(view.camY / 256));
+    perf.gen = Math.max(perf.gen * 0.95, performance.now() - g0);
 
     // sounds + a small shake when gold breaks
     const f = game.field;
@@ -588,20 +672,32 @@ async function start(hotData = {}) {
         if (p && settings.popups) popups.spawn(p[0], p[1], `+${fmt(n.amount)}`, 'critter');
         if (view.particles) view.burst(n.x, n.y, n.kind ? [1.0, 0.6, 0.2] : [0.5, 0.35, 0.5], 14);
       } else if (n.type === 'gate') {
+        hitStop = 0.07; log('gate_destroyed', { gate: n.gate });
         gateSound(); buzz([60, 40, 120]);
         hud.toast(`${GATES[n.gate].name} broken!`, `+${fmt(n.amount)} coins. The way into the ${GATES[n.gate].layer.toLowerCase()} is open`, 5);
         if (view.shakeOn) view.shake = Math.max(view.shake, 1.6);
         for (let k = 0; k < 5; k++) view.pulse(view.camX + (k - 2) * hw * 0.5, n.y, 120);
         if (view.particles) for (let k = 0; k < 6; k++) view.burst(view.camX + (k - 2.5) * hw * 0.35, n.y + 16, [0.75, 0.82, 0.95], 30);
       } else if (n.type === 'floor') {
+        hitStop = 0.05; log('floor_completed', { opened: n.floor, clearPercent: Math.round(100 * game.bandOpen(Math.max(0, game.floor - 1))) });
         gateSound(); buzz([40, 30, 80]);
-        hud.toast(`Floor ${n.floor} cleared!`, `The seal shatters · +${fmt(n.amount)} coins. Dig out the next floor wall to wall`, 4);
+        hud.toast(`Floor ${n.floor} open!`, `The seal shatters · +${fmt(n.amount)} coins. Next: dig out the floor below and break 2 of its 3 glowing nodes`, 4);
         if (view.shakeOn) view.shake = Math.max(view.shake, 1.1);
         for (let k = 0; k < 4; k++) view.pulse(view.camX + (k - 1.5) * hw * 0.6, n.y, 90);
         if (view.particles) for (let k = 0; k < 6; k++) view.burst(view.camX + (k - 2.5) * hw * 0.35, n.y + 8, [0.55, 0.85, 1.0], 24);
+      } else if (n.type === 'node') {
+        log('node_broken', { nodeFloor: n.floor, broken: n.broken });
+        crystalSound(); buzz([30, 20, 50]);
+        if (p && settings.popups) popups.spawn(p[0], p[1], `Node ${Math.min(n.broken, n.need)}/${n.need}! +${fmt(n.amount)}`, 'node');
+        if (view.particles) view.burst(n.x, n.y, [0.3, 1.0, 0.85], 30);
+        view.pulse(n.x, n.y, 60);
+        if (view.shakeOn) view.shake = Math.max(view.shake, 0.5);
+      } else if (n.type === 'cleared') {
+        goalSound();
+        hud.toast(`Floor ${n.floor}: ${n.pct}% cleared`, `Clean-up bonus +${fmt(n.amount)} coins`, 3);
       } else if (n.type === 'gateOpen') {
         goalSound(); buzz([30, 30, 60]);
-        hud.toast(`${GATES[n.gate].name} unlocked`, 'The floor above is cleared: now break the gate with anything you have', 4);
+        hud.toast(`${GATES[n.gate].name} unlocked`, 'Now break the gate with anything you have. The laser burns armour fastest', 4);
         for (let k = 0; k < 3; k++) view.pulse(view.camX + (k - 1) * hw * 0.7, n.y, 70);
       } else if (n.type === 'quake') {
         quakeSound(n.amount); buzz(n.amount >= 1 ? [40, 30, 90, 30, 160] : [30, 30, 60]);
@@ -610,6 +706,10 @@ async function start(hotData = {}) {
       } else if (n.type === 'split' && splitWait <= 0) { splitSound(); splitWait = 0.08; }
     }
     game.notices.length = 0;
+    // first seconds of a new dig: show where to tap until the first ball falls
+    const hint = running && !daily && game.eco.balls === 0 && !placing;
+    if (digHint.hidden === hint) digHint.hidden = !hint;
+    if (hint) { const sx = view.w / 2, sy = Math.max(140, (150 - view.camY) * view.zoom + view.h / 2 - 70); digHint.style.left = sx + 'px'; digHint.style.top = sy + 'px'; }
     if (running && f.blastLog.length) { boomSound(f.blastLog.length / 3); if (buzzWait <= 0) { buzz(20); buzzWait = 0.15; } }
 
     // floating coin numbers for ore, BOOM for TNT
@@ -622,6 +722,7 @@ async function start(hotData = {}) {
         if (!p) continue;
         const v = game.eco.blockValue(id, f.events[e * 3 + 1]);
         popups.spawn(p[0], p[1], '+' + (v >= 10 ? fmt(Math.round(v)) : v.toFixed(1)), 'ore' + id);
+        if (!settings.reduceMotion) popups.coin(p[0], p[1], coinChip);
         popWait = 0.09;
         break;
       }
@@ -636,11 +737,13 @@ async function start(hotData = {}) {
     const lp = hover || dropping;
     view.pointer = lp && running ? view.toField(lp.x, lp.y) : null;
     updateLens();
+    perf.uploads += f.dirtyList.length;
     view.sync(frame);
     if (running && view.splashCount && splashWait <= 0) { splashSound(false); splashWait = 0.12; }
     hud.update(frame);
     setMusicDepth(view.camY / H);
-    if (settings.fps) { fpsN++; fpsT += frame; if (fpsT >= 0.5) { fpsEl.textContent = Math.round(fpsN / fpsT) + ' FPS'; fpsN = 0; fpsT = 0; } }
+    if (settings.fps) perfFrame(now);
+    if (running && (perf.logT = (perf.logT || 0) + frame) > 60) { perf.logT = 0; log('performance_sample', { fps: Math.round(1 / Math.max(0.001, frame)), balls: game.balls.n, capHits: perf.capHits, res: view.renderer.getPixelRatio() }); }
     f.clearEvents();
   });
 

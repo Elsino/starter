@@ -7,7 +7,11 @@
   "scripts": {
     "serve": "python3 -m http.server 8000",
     "balance": "node tools/balance.mjs 30",
-    "build:single": "node tools/build-single.mjs"
+    "build:single": "node tools/build-single.mjs",
+    "test": "node --test \"tests/*.test.mjs\"",
+    "balance:all": "node tools/balance-scenarios.mjs 90 3",
+    "bench": "node tools/weapon-bench.mjs",
+    "check": "esbuild src/main.js --bundle --format=esm --external:three --outfile=/dev/null"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

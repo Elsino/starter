@@ -13,7 +13,7 @@
 const BASE = 0.35 * 1.5 * 3; // master volume at 100%: three times the earlier level (+200%)
 export const CHANNELS = ['master', 'music', 'sfx', 'dig', 'ore', 'boom', 'ui'];
 
-let ctx = null, bus = null, budget = 0, music = null, meter = null, meterBuf = null;
+let ctx = null, bus = null, music = null, meter = null, meterBuf = null;
 let vol = { master: 100, music: 60, sfx: 100, dig: 100, ore: 100, boom: 100, ui: 80 };
 let mutes = { master: false, music: false, sfx: false, dig: false, ore: false, boom: false, ui: false };
 
@@ -67,32 +67,91 @@ export function setMusicDepth(d) { if (music) music.depth = Math.max(0, Math.min
 /** Each real layer of the Earth has its own theme: 0 crust … 4 inner core. */
 export function setMusicLayer(i) { if (music) music.layer = i; }
 
-function blip(ch, freq, dur, type, v, slide = 0.6) {
-  if (!bus || budget <= 0) return;
-  budget--;
-  const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
+// ── voice control: keeps dense destruction from sounding harsh ──────────
+// Short impact and break sounds share a cap of MAX_IMPACTS live voices. Requests of one
+// kind that come close together are merged into the voice already playing (it just gets
+// a little louder) instead of each starting its own node graph.
+const MAX_IMPACTS = 20;
+let live = []; // end times of the impact voices still sounding
+const groups = {}; // kind -> the voice that later requests of that kind merge into
+const grow = (n) => Math.min(2, 1 + Math.log2(n) * 0.35); // many merged hits: louder, but gently
+const vary = () => 0.92 + Math.random() * 0.16; // ±8% pitch, so repeats don't sound identical
+
+/** Disconnects a sound's nodes once its source has ended, so nothing piles up. */
+function tidy(src, ...nodes) {
+  src.onended = () => { src.disconnect(); for (const n of nodes) n.disconnect(); };
+}
+
+/**
+ * Plays one sound of a kind. Requests within `win` seconds of the last voice of that kind
+ * are merged into it. make(out) builds the sound into `out` and returns its source node(s).
+ * impact: counts against the shared cap (important sounds pass impact: false).
+ * rank: a higher rank (a richer ore) may start its own voice instead of merging.
+ */
+function grouped(kind, ch, v, make, { win = 0.04, impact = true, ceil = 1.1, rank = 0 } = {}) {
+  if (!bus) return;
+  const now = ctx.currentTime, g = groups[kind];
+  if (g && now - g.at < win && now < g.end && rank <= g.rank) {
+    g.n++; g.peak = Math.max(g.peak, v);
+    g.mix.gain.setTargetAtTime(Math.max(1, Math.min(ceil, g.peak * grow(g.n)) / g.v), now, 0.008);
+    return;
+  }
+  if (impact) {
+    live = live.filter((end) => end > now);
+    if (live.length >= MAX_IMPACTS) return; // full: drop the new request, build no nodes
+  }
+  const mix = ctx.createGain();
+  mix.connect(bus[ch]);
+  const srcs = [].concat(make(mix)).filter(Boolean);
+  if (!srcs.length) { mix.disconnect(); return; }
+  let last = srcs[0];
+  for (const s of srcs) if (s.endAt > last.endAt) last = s;
+  const done = last.onended;
+  last.onended = () => { done?.(); mix.disconnect(); };
+  groups[kind] = { at: now, end: last.endAt, n: 1, v, peak: v, mix, rank };
+  if (impact) live.push(last.endAt);
+}
+
+/** A short tone with a pitch slide. Returns its oscillator (with .endAt). */
+function blip(ch, freq, dur, type, v, slide = 0.6, out = bus?.[ch], delay = 0) {
+  if (!bus) return null;
+  const t = ctx.currentTime + delay, o = ctx.createOscillator(), g = ctx.createGain();
   o.type = type; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(freq * slide, t + dur);
   g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g).connect(bus[ch]); o.start(t); o.stop(t + dur + 0.02);
+  o.endAt = t + dur + 0.02;
+  o.connect(g).connect(out); o.start(t); o.stop(o.endAt);
+  tidy(o, g);
+  return o;
+}
+
+/** The coin tick for the best ore found: richer ore rings higher. */
+function coinTick(oreKind, out) {
+  if (oreKind === 10) return blip('ore', 660 + Math.random() * 40, 0.12, 'sine', 0.25, 0.98, out);
+  if (oreKind === 11) return blip('ore', 990 + Math.random() * 40, 0.14, 'sine', 0.25, 0.98, out);
+  if (oreKind === 12) return [blip('ore', 1320, 0.18, 'sine', 0.3, 0.98, out), blip('ore', 1760, 0.22, 'sine', 0.2, 0.98, out)];
+  return [blip('ore', 2093, 0.25, 'sine', 0.28, 1.02, out), blip('ore', 2637, 0.3, 'sine', 0.2, 1.02, out)];
 }
 
 /** Called once per frame: blocks broken, the best ore among them, and ball hits. */
 export function frameSounds(broken, oreKind, hits = 0) {
-  budget = 5;
+  if (!bus) return;
   // a knock for balls hitting rock, a crunch for blocks breaking
-  if (hits > 0) blip('dig', 200 + Math.random() * 90, 0.04, 'triangle', 1.5 * Math.min(0.32, 0.08 + hits * 0.01));
-  if (broken > 0) crunch('dig', Math.min(0.9, 0.3 + broken * 0.04), 700 + Math.random() * 500);
-  if (oreKind === 10) blip('ore', 660 + Math.random() * 40, 0.12, 'sine', 0.25, 0.98);
-  if (oreKind === 11) blip('ore', 990 + Math.random() * 40, 0.14, 'sine', 0.25, 0.98);
-  if (oreKind === 12) { blip('ore', 1320, 0.18, 'sine', 0.3, 0.98); blip('ore', 1760, 0.22, 'sine', 0.2, 0.98); }
-  if (oreKind === 13) { blip('ore', 2093, 0.25, 'sine', 0.28, 1.02); blip('ore', 2637, 0.3, 'sine', 0.2, 1.02); }
+  if (hits > 0) {
+    const v = 1.5 * Math.min(0.32, 0.08 + hits * 0.01);
+    grouped('hit', 'dig', v, (out) => blip('dig', (200 + Math.random() * 90) * vary(), 0.04, 'triangle', v, 0.6, out));
+  }
+  if (broken > 0) {
+    const v = Math.min(0.9, 0.3 + broken * 0.04);
+    grouped('break', 'dig', v, (out) => crunch('dig', v, (700 + Math.random() * 500) * vary(), out));
+  }
+  // at most one coin tick per 60 ms; a richer ore may still cut in
+  if (oreKind >= 10 && oreKind <= 13) grouped('coin', 'ore', 1, (out) => coinTick(oreKind, out), { win: 0.06, impact: false, ceil: 1.4, rank: oreKind });
 }
 
 let noiseBuf = null;
-/** A short filtered noise burst: rock cracking apart. */
-function crunch(ch, v, freq) {
-  if (!bus || budget <= 0) return;
-  budget--;
+/** A short filtered noise burst: rock cracking apart. Returns its source (with .endAt). */
+function crunch(ch, v, freq, out = bus?.[ch]) {
+  if (!bus) return null;
   const t = ctx.currentTime, len = 0.12;
   if (!noiseBuf) {
     noiseBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.3), ctx.sampleRate);
@@ -100,20 +159,24 @@ function crunch(ch, v, freq) {
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
   const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-  src.buffer = noiseBuf; f.type = 'lowpass'; f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(freq * 0.3, t + len);
+  src.buffer = noiseBuf; src.playbackRate.value = vary();
+  f.type = 'lowpass'; f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(freq * 0.3, t + len);
   g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
-  src.connect(f).connect(g).connect(bus[ch]); src.start(t, Math.random() * 0.15); src.stop(t + len + 0.02);
+  src.endAt = t + len + 0.02;
+  src.connect(f).connect(g).connect(out); src.start(t, Math.random() * 0.15); src.stop(src.endAt);
+  tidy(src, f, g);
+  return src;
 }
 
-const later = (ms, fn) => setTimeout(() => { budget = Math.max(budget, 1); fn(); }, ms);
-export const critSound = () => { budget = 1; blip('dig', 1500 + Math.random() * 200, 0.07, 'square', 0.1, 1.5); };
-export const drillSound = () => { budget = 2; blip('boom', 70 + Math.random() * 20, 0.07, 'sawtooth', 0.12, 0.9); crunch('boom', 0.15, 2500); };
-export const bombDropSound = () => { budget = 1; blip('boom', 520, 0.18, 'sine', 0.15, 0.4); };
+const later = (ms, fn) => setTimeout(fn, ms);
+export const critSound = () => grouped('crit', 'dig', 0.1, (out) => blip('dig', 1500 + Math.random() * 200, 0.07, 'square', 0.1, 1.5, out));
+export const drillSound = () => grouped('drill', 'boom', 0.15, (out) =>
+  [blip('boom', 70 + Math.random() * 20, 0.07, 'sawtooth', 0.12, 0.9, out), crunch('boom', 0.15, 2500 * vary(), out)]);
+export const bombDropSound = () => { blip('boom', 520, 0.18, 'sine', 0.15, 0.4); };
 export function chestSound() {
   [1047, 1319, 1568, 2093].forEach((f, i) => later(i * 70, () => blip('ore', f, 0.22, 'triangle', 0.22, 1)));
 }
 export function crystalSound() {
-  budget = 3;
   for (const f of [880, 1109, 1319]) blip('ore', f, 0.9, 'sine', 0.16, 1.5);
 }
 export function comboSound(step) {
@@ -132,32 +195,57 @@ export function setLaserHum(on) {
     g.gain.value = 0;
     o1.connect(f); o2.connect(f); f.connect(g).connect(bus.boom);
     o1.start(); o2.start();
-    hum = { g, f, on: false };
+    tidy(o1, o2, f, g);
+    hum = { g, f, o1, o2, on: false };
   }
   if (!hum || hum.on === on) return;
   hum.on = on;
   hum.g.gain.setTargetAtTime(on ? 0.22 : 0, ctx.currentTime, on ? 0.04 : 0.12);
+  // once faded out, stop the oscillators instead of letting them run silent forever
+  if (!on) { hum.o1.stop(ctx.currentTime + 0.8); hum.o2.stop(ctx.currentTime + 0.8); hum = null; }
 }
 export function laserWobble() { if (hum?.on) hum.f.frequency.setTargetAtTime(700 + Math.random() * 600, ctx.currentTime, 0.05); }
 
-export const buySound = () => { budget = 2; blip('ui', 520, 0.08, 'square', 0.15, 1); blip('ui', 780, 0.12, 'square', 0.12, 1); };
-export const clickSound = () => { budget = 1; blip('ui', 700, 0.045, 'triangle', 0.18, 0.8); };
-export const dropSound = () => { budget = 1; blip('dig', 300, 0.04, 'sine', 0.12); };
-export function boomSound(n = 1) {
-  if (!bus) return;
+export const buySound = () => { blip('ui', 520, 0.08, 'square', 0.15, 1); blip('ui', 780, 0.12, 'square', 0.12, 1); };
+export const clickSound = () => { blip('ui', 700, 0.045, 'triangle', 0.18, 0.8); };
+export const dropSound = () => grouped('drop', 'dig', 0.12, (out) => blip('dig', 300 * vary(), 0.04, 'sine', 0.12, 0.6, out));
+
+// a few explosion buffers made once and reused, instead of a fresh one per blast
+let boomBufs = null;
+/** One explosion voice: low filtered noise. Returns its source (with .endAt). */
+function boomVoice(n, out) {
+  if (!bus) return null;
   const t = ctx.currentTime, len = 0.6;
-  const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * len), ctx.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2.5;
+  if (!boomBufs) {
+    boomBufs = [0, 1, 2].map(() => {
+      const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * len), ctx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2.5;
+      return buf;
+    });
+  }
   const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-  src.buffer = buf; f.type = 'lowpass'; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(80, t + len);
+  src.buffer = boomBufs[(Math.random() * boomBufs.length) | 0]; src.playbackRate.value = vary();
+  f.type = 'lowpass'; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(80, t + len);
   g.gain.value = Math.min(1.2, 0.6 + n * 0.1);
-  src.connect(f).connect(g).connect(bus.boom); src.start(t);
+  src.endAt = t + len / src.playbackRate.value + 0.02;
+  src.connect(f).connect(g).connect(out); src.start(t); src.stop(src.endAt);
+  tidy(src, f, g);
+  return src;
+}
+/** Explosions: at most one per 70 ms; more blasts in that time make it louder instead. */
+export function boomSound(n = 1) {
+  grouped('boom', 'boom', Math.min(1.2, 0.6 + n * 0.1), (out) => boomVoice(n, out), { win: 0.07, impact: false, ceil: 1.6 });
 }
 
-export const splitSound = () => { budget = 3; [660, 990, 1320].forEach((f, i) => later(i * 35, () => blip('boom', f, 0.08, 'triangle', 0.12, 1.3))); };
-export const splashSound = (lava) => { budget = 2; crunch('dig', lava ? 0.25 : 0.3, lava ? 700 : 2400); blip('dig', lava ? 160 : 420, 0.12, 'sine', 0.1, lava ? 0.5 : 1.8); };
-export const slideSound = () => { budget = 1; crunch('dig', 0.12, 500); };
-export const critterSound = () => { budget = 3; blip('ore', 1900, 0.06, 'square', 0.08, 1.6); later(50, () => blip('ore', 2600, 0.1, 'sine', 0.12, 0.7)); };
+export const splitSound = () => grouped('split', 'boom', 0.12, (out) => {
+  const k = vary();
+  return [660, 990, 1320].map((f, i) => blip('boom', f * k, 0.08, 'triangle', 0.12, 1.3, out, i * 0.035));
+});
+export const splashSound = (lava) => grouped(lava ? 'lava' : 'splash', 'dig', 0.3, (out) =>
+  [crunch('dig', lava ? 0.25 : 0.3, (lava ? 700 : 2400) * vary(), out), blip('dig', (lava ? 160 : 420) * vary(), 0.12, 'sine', 0.1, lava ? 0.5 : 1.8, out)]);
+export const slideSound = () => grouped('slide', 'dig', 0.12, (out) => crunch('dig', 0.12, 500 * vary(), out));
+export const critterSound = () => grouped('critter', 'ore', 1, (out) =>
+  [blip('ore', 1900, 0.06, 'square', 0.08, 1.6, out), blip('ore', 2600, 0.1, 'sine', 0.12, 0.7, out, 0.05)], { win: 0.06, impact: false, ceil: 1.4 });
 export function relicSound() {
   [523, 659, 784, 1047, 1319].forEach((f, i) => later(i * 110, () => blip('ore', f, 0.6, 'sine', 0.16, 1)));
 }
@@ -181,11 +269,13 @@ export function quakeSound(power = 1) {
   src.buffer = buf; f.type = 'lowpass'; f.frequency.value = 220;
   g.gain.value = Math.min(1.4, 0.8 * power + 0.3);
   src.connect(f).connect(g).connect(bus.boom); src.start(t);
+  tidy(src, f, g);
   blip('boom', 48, 1.6, 'sine', 0.5 * power, 0.6);
 }
-/** Armour giving way: a deep boom and ringing metal. */
+/** Armour giving way: a deep boom and ringing metal. Always plays, outside every limit. */
 export function gateSound() {
-  boomSound(6);
+  if (!bus) return;
+  boomVoice(6, bus.boom);
   [180, 233, 311, 415].forEach((f, i) => later(60 + i * 90, () => blip('boom', f, 1.1, 'square', 0.07, 0.97)));
   later(500, () => [1047, 1319, 1568, 2093].forEach((f, i) => later(i * 80, () => blip('ore', f, 0.3, 'triangle', 0.18, 1))));
 }
@@ -193,12 +283,12 @@ export function gateSound() {
 /** A short sample of one channel, so you hear a slider's level while you set it. */
 export function preview(ch) {
   if (!bus) return;
-  if (ch === 'dig') { budget = 3; blip('dig', 230, 0.05, 'triangle', 0.6); setTimeout(() => { budget = 1; crunch('dig', 0.7, 1000); }, 110); }
-  else if (ch === 'ore') { budget = 2; blip('ore', 1320, 0.18, 'sine', 0.3, 0.98); blip('ore', 1760, 0.22, 'sine', 0.2, 0.98); }
+  if (ch === 'dig') { blip('dig', 230, 0.05, 'triangle', 0.6); setTimeout(() => crunch('dig', 0.7, 1000), 110); }
+  else if (ch === 'ore') { blip('ore', 1320, 0.18, 'sine', 0.3, 0.98); blip('ore', 1760, 0.22, 'sine', 0.2, 0.98); }
   else if (ch === 'boom') { boomSound(1); setTimeout(() => drillSound(), 350); }
   else if (ch === 'ui') buySound();
   else if (ch === 'music') music?.phrase();
-  else { budget = 3; blip('dig', 200, 0.05, 'triangle', 0.6); blip('ore', 1320, 0.18, 'sine', 0.3, 0.98); }
+  else { blip('dig', 200, 0.05, 'triangle', 0.6); blip('ore', 1320, 0.18, 'sine', 0.3, 0.98); }
 }
 
 // ── music: a slow generative ambient piece ──────────────────────────────
@@ -241,23 +331,26 @@ function makeMusic(ac, out) {
     f.connect(g); into(g);
     const th = theme();
     if (th.pad[0] === 'sawtooth') f.frequency.value = 600;
+    let o = null;
     for (const s of semis) for (const [type, det] of [[th.pad[0], -6], [th.pad[1], 7]]) {
-      const o = ac.createOscillator();
+      o = ac.createOscillator();
       o.type = type; o.frequency.value = hz(s - 12); o.detune.value = det;
       o.connect(f); o.start(t); o.stop(t + len + 0.6);
+      tidy(o);
     }
+    if (o) { const done = o.onended; o.onended = () => { done(); f.disconnect(); g.disconnect(); }; } // the chord's filter and gain go with its last note
   }
   function pluck(semi, t, v = 0.09) {
     const th = theme(), bell = th.pluck === 'bell', o = ac.createOscillator(), g = ac.createGain();
     const f0 = hz(semi + (th.high ? 24 : 12)), len = bell ? 2.4 : 1.4;
     o.type = bell ? 'sine' : th.pluck; o.frequency.value = f0;
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(th.high ? v * 0.6 : v, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-    o.connect(g); into(g); o.start(t); o.stop(t + len + 0.1);
+    o.connect(g); into(g); o.start(t); o.stop(t + len + 0.1); tidy(o, g);
     if (bell) { // an inharmonic partial makes it ring like a bell
       const o2 = ac.createOscillator(), g2 = ac.createGain();
       o2.type = 'sine'; o2.frequency.value = f0 * 2.76;
       g2.gain.setValueAtTime(0.0001, t); g2.gain.exponentialRampToValueAtTime(v * 0.35, t + 0.005); g2.gain.exponentialRampToValueAtTime(0.0001, t + len * 0.5);
-      o2.connect(g2); into(g2); o2.start(t); o2.stop(t + len);
+      o2.connect(g2); into(g2); o2.start(t); o2.stop(t + len); tidy(o2, g2);
     }
   }
   function bass(semi, t) {
@@ -265,7 +358,7 @@ function makeMusic(ac, out) {
     o.type = 'sawtooth'; o.frequency.value = hz(semi - 24);
     f.type = 'lowpass'; f.frequency.setValueAtTime(500, t); f.frequency.exponentialRampToValueAtTime(120, t + 0.25);
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.08, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
-    o.connect(f).connect(g).connect(out); o.start(t); o.stop(t + 0.35);
+    o.connect(f).connect(g).connect(out); o.start(t); o.stop(t + 0.35); tidy(o, f, g);
   }
   function setDrone() {
     if (!m.drone) {

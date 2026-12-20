@@ -6,7 +6,8 @@ export const WATER = 15, LAVA = 16;           // liquids: they flow, balls pass 
 export const TNT = 21, CHEST = 22, CRYSTAL = 23;
 export const FOSSIL = 24;                     // holds a relic for the museum
 export const GATE = 25;                       // armoured slab between layers: one shared health pool
-export const SEAL = 26;                       // sealed floor: unbreakable until most of the floor above is dug out
+export const SEAL = 26;                       // sealed floor: unbreakable until the floor above is opened up
+export const NODE = 27;                       // stability node: break 2 of the 3 on a floor (plus a share of its rock) to open it
 export const CORE = 30;
 export const BEDROCK = 254;
 
@@ -28,6 +29,7 @@ const defs = [
   [FOSSIL,  'Fossil',             8,   3,    1,  0xd8cfb8],
   [GATE,    'Gate armour',        1,   0,    3,  0x4a5060],
   [SEAL,    'Sealed floor',       1,   0,    2,  0x2a3a5a],
+  [NODE,    'Stability node',     10,  4,    2,  0x3ee8d0],
   [COPPER,  'Copper ore',         4,   8,    1,  0xd9813f],
   [SILVER,  'Silver ore',         12,  25,   2,  0xd4dbe6],
   [GOLD,    'Gold ore',           30,  70,   3,  0xf5c533],
@@ -57,12 +59,12 @@ export const SOLID = new Uint8Array(256).fill(1); SOLID[AIR] = 0; SOLID[WATER] =
 export function blockHp(id, y) {
   if (id === BEDROCK) return 65535;
   const d = Math.max(0, y) / 5000;
-  return Math.max(1, Math.min(65000, Math.round(HP[id] * (1 + 40 * d ** 1.6) * WORLD.hpMul)));
+  return Math.max(1, Math.min(65000, Math.round(HP[id] * (1 + 52 * d ** 1.6) * WORLD.hpMul)));
 }
 /** Settings of the current world: later worlds (after a rebirth) and some daily challenges have tougher rock. */
 export const WORLD = { hpMul: 1 };
 /** Reward multiplier for depth: deeper blocks pay more. */
-export const depthValue = (y) => 1 + 12 * (Math.max(0, y) / 5000) ** 1.5;
+export const depthValue = (y) => 1 + 18 * (Math.max(0, y) / 5000) ** 1.5;
 
 // ── Real Earth depths ────────────────────────────────────────────────────────
 // The field is a slice from sea level down to the center of the Earth.
@@ -108,7 +110,14 @@ export const gateAtRow = (by) => GATES.findIndex((g) => by === g.row || by === g
 export const SEAL_ROWS = [32, 54, 76, 96, 134, 156, 178, 222, 244, 266];
 export const FLOORS = [...SEAL_ROWS.map((row) => ({ row, gate: -1 })), ...GATES.map((g, i) => ({ row: g.row, gate: i }))]
   .sort((a, b) => a.row - b.row);
-export const FLOOR_QUOTA = 0.65;  // share of a band that must be open (dug out, or cave) to open its floor
+export const FLOOR_QUOTA = 0.4;   // typical share of a band that must be open (dug out, or cave) to open its floor
+/** Share of band k that must be open: a little less near the top, a little more deep down. */
+export const floorQuota = (k) => (k < 4 ? 0.35 : k < 9 ? 0.4 : 0.45);
+// Stability nodes: three per floor, one in each third of the field, a few rows above the barrier.
+// Breaking two of them (and digging out the quota) opens the floor, so one straight shaft is never enough.
+export const NODES_PER_FLOOR = 3, NODES_NEEDED = 2;
+// Clearing more of a band than needed pays extra: a bonus at each of these shares.
+export const BAND_BONUS = [0.65, 0.9];
 /** The band a block row belongs to: 0 above the first floor, k between floor k-1 and floor k. */
 export function bandOfRow(by) { let k = 0; while (k < FLOORS.length && by >= FLOORS[k].row) k++; return k; }
 export function layerAt(depth) {
