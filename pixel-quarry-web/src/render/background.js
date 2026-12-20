@@ -272,7 +272,7 @@ export function makeBackground(gen, seed, skyAbove) {
 
   // ---------- the hidden caverns behind the rock ----------
   // Every real layer hides its own glowing cave, so digging opens onto colour, not dirt:
-  // a flooded cave with a sunken village, a glow-mushroom cavern, an emerald geode,
+  // a flooded cave, a glowing cavern of hanging vines, an emerald geode,
   // a sapphire-and-amethyst geode, a sea of liquid iron and the blazing inner core.
   const top = (k, qx) => (k === 0 ? cols[qx][0] + 12 : cols[qx][k]) / Q;
   const bandPath = (k) => {
@@ -282,7 +282,7 @@ export function makeBackground(gen, seed, skyAbove) {
   };
   const themes = [
     ['#145a78', '#0b2f4c'], // flooded cave (topsoil)
-    ['#341a55', '#1c0f36'], // glow-mushroom cavern (clay, rest of the crust)
+    ['#341a55', '#1c0f36'], // glowing vine cavern (clay, rest of the crust)
     ['#11523f', '#0b2f33'], // emerald geode (upper mantle)
     ['#1d2260', '#2a1157'], // sapphire and amethyst geode (lower mantle)
     ['#5c1a08', '#b0400e'], // sea of liquid iron (outer core)
@@ -319,7 +319,7 @@ export function makeBackground(gen, seed, skyAbove) {
     g.fillRect(R(0, cw) | 0, R(0, ch) | 0, 1, 1);
   }
 
-  // --- flooded cave: light shafts, ripples, a sunken village, roots, bubbles, fish ---
+  // --- flooded cave: light shafts, ripples, roots, bubbles, fish ---
   g.globalCompositeOperation = 'lighter';
   for (let i = 0; i < 22; i++) {
     const x = R(-40, cw), w = R(8, 26), y0 = 150 / Q, y1 = R(420, 600) / Q, lean = R(10, 40);
@@ -336,17 +336,6 @@ export function makeBackground(gen, seed, skyAbove) {
     g.beginPath();
     for (let x = x0; x <= x0 + len; x += 2) g.lineTo(x, y + a * Math.sin(x * f + ph));
     g.stroke();
-  }
-  for (let i = 0; i < 34; i++) {
-    const x = R(0, cw - 24), base = R(380, 590) / Q, w = R(10, 18), h = R(8, 15);
-    g.fillStyle = 'rgba(6,28,44,0.8)'; g.fillRect(x, base - h, w, h);
-    g.beginPath(); g.moveTo(x - 2, base - h); g.lineTo(x + w / 2, base - h - 7); g.lineTo(x + w + 2, base - h); g.fill();
-    if (rand() < 0.15) { g.fillRect(x + w, base - h - 10, 5, h + 10); g.beginPath(); g.moveTo(x + w - 1, base - h - 10); g.lineTo(x + w + 2.5, base - h - 17); g.lineTo(x + w + 6, base - h - 10); g.fill(); }
-    glowing('rgba(255,210,120,1)', 6, () => {
-      g.fillStyle = 'rgba(255,214,130,0.85)';
-      if (rand() < 0.8) g.fillRect(x + 2, base - h + 3, 3, 3);
-      if (rand() < 0.8) g.fillRect(x + w - 5, base - h + 3, 3, 3);
-    });
   }
   g.strokeStyle = 'rgba(5,24,38,0.75)';
   const root = (x, y, a, len, w) => {
@@ -372,23 +361,7 @@ export function makeBackground(gen, seed, skyAbove) {
     });
   }
 
-  // --- glow-mushroom cavern: mushrooms, hanging glow vines, glowworms, pale fossils ---
-  const capColors = ['#5ef0ff', '#ff6ad5', '#b6ff5c', '#ffb35c'];
-  for (let i = 0; i < 260; i++) {
-    const cx = R(0, cw), cy = ZY(1), col = capColors[(rand() * capColors.length) | 0];
-    const n = 1 + ((rand() * 3) | 0);
-    for (let m = 0; m < n; m++) {
-      const s = R(3, 11) * (m ? 0.6 : 1), x = cx + m * R(-14, 14), y = cy + m * R(0, 4);
-      g.fillStyle = 'rgba(225,210,245,0.55)'; g.fillRect(x - s * 0.15, y - s * 1.2, s * 0.3, s * 1.2);
-      glowing(col, s * 1.6, () => {
-        g.fillStyle = col; g.globalAlpha = 0.85;
-        g.beginPath(); g.ellipse(x, y - s * 1.2, s, s * 0.6, 0, Math.PI, 0); g.fill();
-        g.globalAlpha = 1;
-      });
-      g.fillStyle = 'rgba(255,255,255,0.55)';
-      for (let d = 0; d < 3; d++) { g.beginPath(); g.arc(x + R(-0.6, 0.6) * s, y - s * 1.2 - R(0.15, 0.45) * s, s * 0.09, 0, Math.PI * 2); g.fill(); }
-    }
-  }
+  // --- glowing cavern: hanging glow vines, glowworms, pale fossils ---
   for (let i = 0; i < 140; i++) {
     let x = R(0, cw), y = ZY(1) - 30;
     const len = R(20, 60), col = rand() < 0.5 ? 'rgba(120,255,220,0.9)' : 'rgba(255,140,230,0.9)';

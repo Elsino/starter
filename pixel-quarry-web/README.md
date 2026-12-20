@@ -49,8 +49,8 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
 - **Fake-3D look**: bevelled edges lit from the upper left, a visible side wall under every ledge and a soft cast shadow
 - Balls are shaded spheres with a shadow, a glow that grows with depth and a little motion stretch
 - Sky with sun, drifting clouds, hills, a far-off town and trees; dark rock frames the field edges
-- Digging opens onto a glowing cavern that is different in every real layer: a flooded cave with a
-  sunken village and light shafts, a glow-mushroom cavern, an emerald geode with diamonds, a sapphire
+- Digging opens onto a glowing cavern that is different in every real layer: a flooded cave with
+  light shafts, a cavern of glowing vines, an emerald geode with diamonds, a sapphire
   and amethyst geode, a sea of liquid iron and the blazing inner core, with shimmering water light
   and drifting glowing motes
 - **Deep, living caves**: behind every hole, misty rock ledges with stalactites, stalagmites and pillars sit at
