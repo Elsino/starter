@@ -89,6 +89,8 @@ export class Hud {
     // depth ruler on the left edge of the play field
     this.ruler = $('ruler');
     this.rulerCtx = this.ruler.getContext('2d');
+    this.zenCoins = $('zenCoins');
+    this.shopBtn = $('shopToggle');
     this.layerSeen = layerAt(game.field.deepest).name;
     this.toastTimer = 0;
     const jump = (e) => {
@@ -139,42 +141,68 @@ export class Hud {
   /** Ticks in real km for the rows on screen, plus the real layer boundaries. */
   drawRuler() {
     const v = this.view, c = this.ruler, ctx = this.rulerCtx;
+    if (!c.offsetParent) return; // hidden with the rest of the interface
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = c.clientWidth, h = c.clientHeight;
     if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = 'rgba(18,12,9,0.72)'; ctx.fillRect(0, 0, w, h);
+    const strip = w > 130 ? 36 : 28; // a thin see-through strip; labels float over the map
+    const g = ctx.createLinearGradient(0, 0, strip, 0);
+    g.addColorStop(0, 'rgba(10,6,4,0.55)'); g.addColorStop(1, 'rgba(10,6,4,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, strip, h);
     const top = v.camY - h / 2 / v.zoom, bottom = v.camY + h / 2 / v.zoom;
     const sy = (y) => (y - v.camY) * v.zoom + h / 2;
     let step = 5;
-    for (const s of [5, 10, 20, 50, 100, 200, 500, 1000]) { step = s; if (s * v.zoom >= 56) break; }
-    ctx.font = '700 11px Nunito, system-ui, sans-serif';
+    for (const s of [5, 10, 20, 50, 100, 200, 500, 1000]) { step = s; if (s * v.zoom >= 64) break; }
     ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    const label = (txt, x, y, color, font) => {
+      ctx.font = font; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(8,5,3,0.75)';
+      ctx.strokeText(txt, x, y); ctx.fillStyle = color; ctx.fillText(txt, x, y);
+    };
+    const pill = (txt, sub, y, color) => {
+      ctx.font = '12px "Lilita One", sans-serif';
+      const tw = ctx.measureText(txt).width;
+      ctx.font = '700 10px Nunito, system-ui, sans-serif';
+      const sw = sub ? ctx.measureText(sub).width + 6 : 0;
+      const pw = Math.min(w - 8, tw + sw + 14), ph = 18, x = 4, py = y - ph - 3;
+      ctx.fillStyle = 'rgba(20,13,9,0.78)';
+      ctx.beginPath(); ctx.roundRect(x, py, pw, ph, 9); ctx.fill();
+      ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.stroke();
+      ctx.font = '12px "Lilita One", sans-serif'; ctx.fillStyle = color; ctx.fillText(txt, x + 7, py + ph / 2 + 0.5, pw - 14);
+      if (sub && tw + sw + 14 <= w - 8) { ctx.font = '700 10px Nunito, system-ui, sans-serif'; ctx.fillStyle = '#c4ab8d'; ctx.fillText(sub, x + 7 + tw + 6, py + ph / 2 + 0.5); }
+    };
+    const line = (y, color, len) => {
+      const lg = ctx.createLinearGradient(0, 0, len, 0);
+      lg.addColorStop(0, color); lg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = lg; ctx.fillRect(0, Math.round(y) - 1, len, 2);
+    };
     const marks = [...LAYERS.slice(1).map((l) => l.from), CENTER_Y, 150].map(sy);
+    let prev = '';
     for (let y = Math.ceil(top / step) * step; y <= bottom; y += step) {
       if (y < 0 || y > H) continue;
       const py = sy(y);
-      if (marks.some((m) => Math.abs(m - py) < 26)) continue; // keep clear of layer labels
-      ctx.fillStyle = 'rgba(247,234,214,0.55)'; ctx.fillRect(w - 10, py, 10, 1);
-      ctx.fillStyle = '#c4ab8d';
-      ctx.fillText(fmtKm(kmAt(y)), 4, py);
+      ctx.fillStyle = 'rgba(247,234,214,0.6)'; ctx.fillRect(0, Math.round(py), 6, 1);
+      const txt = fmtKm(kmAt(y));
+      if (txt === prev || marks.some((m) => py > m - 30 && py < m + 10)) continue; // no repeats; keep clear of layer labels
+      prev = txt;
+      label(txt, 9, py, 'rgba(247,234,214,0.82)', '700 10px Nunito, system-ui, sans-serif');
     }
     // real layer boundaries
     for (const l of [...LAYERS.slice(1), { name: 'Center', from: CENTER_Y, km: EARTH_KM }]) {
       const py = sy(l.from);
-      if (py < -20 || py > h + 20) continue;
-      ctx.fillStyle = '#f5b93a'; ctx.fillRect(0, py - 1, w, 2);
-      ctx.font = '12px "Lilita One", sans-serif'; ctx.fillText(l.name, 3, py - 9, w - 6);
-      ctx.font = '700 11px Nunito, system-ui, sans-serif'; ctx.fillText(fmtKm(l.km), 3, py + 10, w - 6);
+      if (py < -30 || py > h + 30) continue;
+      line(py, 'rgba(245,185,58,0.9)', w);
+      pill(l.name, fmtKm(l.km), py, '#f5b93a');
     }
     // sea level and the deepest point so far
     const sea = sy(150);
-    if (sea > 0 && sea < h) { ctx.fillStyle = '#7cc4f0'; ctx.fillRect(0, sea, w, 2); ctx.fillText('Sea level', 3, sea - 8, w - 6); }
+    if (sea > -30 && sea < h + 30) { line(sea, 'rgba(124,196,240,0.9)', w); pill('Sea level', '', sea, '#7cc4f0'); }
     const d = sy(this.game.field.deepest);
     if (d > 0 && d < h) {
-      ctx.fillStyle = '#ffe3a3';
-      ctx.beginPath(); ctx.moveTo(w, d); ctx.lineTo(w - 9, d - 6); ctx.lineTo(w - 9, d + 6); ctx.fill();
+      ctx.fillStyle = '#ffe3a3'; ctx.strokeStyle = 'rgba(8,5,3,0.75)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(0, d - 6); ctx.lineTo(9, d); ctx.lineTo(0, d + 6); ctx.closePath(); ctx.stroke(); ctx.fill();
     }
   }
 
@@ -193,6 +221,7 @@ export class Hud {
     this.slow = 0.1; // text updates at 10 Hz
     const g = this.game, eco = g.eco, f = g.field;
     this.el.coins.textContent = fmt(eco.coins);
+    this.zenCoins.textContent = fmt(eco.coins);
     this.el.mined.textContent = fmt(f.mined);
     const pct = (f.mined / (BW * BH)) * 100;
     this.el.minedPct.textContent = pct < 10 ? pct.toFixed(2) + '%' : pct.toFixed(1) + '%';
@@ -231,8 +260,10 @@ export class Hud {
     else if (g.balls.n >= eco.capacity) hint = 'All balls in flight. Upgrade capacity to drop more';
     this.el.hint.textContent = hint;
     this.el.hint.hidden = !hint;
+    let any = false;
     for (const u of UPGRADES) {
       const lv = eco.level[u.id], maxed = lv >= u.max, locked = eco.locked(u);
+      if (!maxed && eco.canBuy(u)) any = true;
       $('lv-' + u.id).textContent = u.max === 1 ? '' : ` ${lv}`;
       $('ds-' + u.id).textContent = locked ? 'Unlock first' : u.desc(lv);
       $('co-' + u.id).textContent = maxed ? (u.max === 1 ? 'Owned' : 'MAX') : fmt(eco.cost(u));
@@ -241,5 +272,6 @@ export class Hud {
       b.classList.toggle('locked', locked);
       b.classList.toggle('owned', u.max === 1 && maxed);
     }
+    this.shopBtn.classList.toggle('can-buy', any); // a dot on the phone's Upgrades button
   }
 }

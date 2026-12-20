@@ -28,13 +28,13 @@ h1,h2,.num,button{font-family:"Lilita One",Nunito,system-ui,sans-serif;font-weig
 .pop.crystal{color:#e2b6ff;font-size:34px;text-shadow:0 3px 0 #3a0a5a,0 0 20px rgba(200,120,255,.9)}
 .pop.combo{color:#7ff0c8;font-size:28px;text-shadow:0 3px 0 #08382a,0 0 16px rgba(100,255,200,.7)}
 /* weapons */
-#weapons{position:absolute;left:84px;bottom:10px;display:flex;gap:6px;z-index:2}
-.wpn{width:66px;height:66px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;border-radius:12px;border:2px solid var(--line);background:rgba(33,22,15,.92);color:var(--ink);position:relative;padding:4px 2px 6px;cursor:pointer;box-shadow:0 3px 0 rgba(0,0,0,.35)}
+#weapons{position:absolute;left:44px;bottom:10px;display:flex;gap:6px;z-index:2;padding:6px;border-radius:18px;background:linear-gradient(180deg,rgba(38,26,18,.62),rgba(18,12,8,.62));border:1px solid rgba(255,220,160,.13);box-shadow:0 8px 24px rgba(0,0,0,.35);backdrop-filter:blur(8px)}
+.wpn{width:62px;height:62px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;border-radius:12px;border:1px solid rgba(255,220,160,.12);background:rgba(255,235,200,.05);color:var(--ink);position:relative;padding:4px 2px 6px;cursor:pointer;transition:background .15s,border-color .15s}
 .wpn svg{width:24px;height:24px}
 .wpn .wn{font:14px "Lilita One",sans-serif;line-height:1}
 .wpn .wc{font:800 10px Nunito,sans-serif;color:var(--mute);line-height:1.1;white-space:nowrap}
 .wpn kbd{position:absolute;top:2px;left:5px;font:800 10px Nunito,sans-serif;color:var(--mute);background:none;border:0;padding:0;box-shadow:none}
-.wpn:hover{border-color:var(--gold)}
+.wpn:hover{border-color:var(--gold);background:rgba(255,235,200,.1)}
 .wpn.sel{border-color:var(--gold);background:linear-gradient(180deg,#5a3d1d,#3a2614);color:var(--gold);box-shadow:0 0 0 2px rgba(245,185,58,.25),0 0 18px rgba(245,185,58,.35)}
 .wpn.sel .wc{color:var(--ink)}
 .wpn.locked{opacity:.55}.wpn.locked .wc{color:var(--mute)}
@@ -57,17 +57,20 @@ h1,h2,.num,button{font-family:"Lilita One",Nunito,system-ui,sans-serif;font-weig
 #marker{position:absolute;top:0;left:0;width:2px;height:100%;margin-left:-1px;background:linear-gradient(var(--gold),transparent 40%);opacity:.55;pointer-events:none}
 
 /* top bar */
-#bar{position:absolute;inset:10px 10px auto 84px;display:flex;flex-wrap:wrap;gap:8px;pointer-events:none}
-.chip{background:rgba(24,15,10,.86);border:2px solid var(--line);border-radius:12px;padding:6px 12px;display:flex;flex-direction:column;line-height:1.1;backdrop-filter:blur(4px)}
-.chip small{font-size:13px;color:var(--mute);font-weight:700}
-.chip .num{font-size:24px}
-#coinChip .num{color:var(--gold);font-size:30px}
+#bar{position:absolute;inset:10px 10px auto 44px;display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;pointer-events:none}
+.chip{background:linear-gradient(180deg,rgba(40,27,18,.7),rgba(18,12,8,.7));border:1px solid rgba(255,220,160,.14);border-radius:14px;padding:6px 12px 6px 10px;display:flex;align-items:center;gap:8px;line-height:1.1;backdrop-filter:blur(8px);box-shadow:0 6px 18px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,230,190,.08)}
+.cv{display:flex;flex-direction:column;min-width:0;flex:1}
+.ci{flex:none;width:26px;height:26px;padding:4px;border-radius:8px;background:rgba(255,235,200,.08);fill:none;stroke:var(--mute);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.chip small{font-size:12px;color:var(--mute);font-weight:700;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip .num{font-size:22px}
+#coinChip .num{color:var(--gold);font-size:28px;text-shadow:0 0 14px rgba(245,185,58,.35)}
 #coinChip .num::before{content:"";display:inline-block;width:.62em;height:.62em;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ffe6a0,var(--gold) 55%,#b87a12);margin-right:.25em;vertical-align:.05em;box-shadow:0 0 0 2px #6b4208}
-#depthChip{flex:1 1 240px;max-width:380px}
+#depthChip{flex:1 1 220px;max-width:340px}
+#depthChip .ci{stroke:#ffe3a3}
 #depthChip .num{color:#ffe3a3}
-#toCenter{margin-top:4px}
+#toCenter{margin-top:3px;font-size:11px!important}
 #depthBar{height:100%;width:0;background:linear-gradient(90deg,#7a5233,#7d8088 30%,#8c3a1c 75%,#ffcf4a)}
-#ruler{position:absolute;left:0;top:0;width:76px;height:100%;pointer-events:none}
+#ruler{position:absolute;left:0;top:0;width:150px;height:100%;pointer-events:none}
 #lens{position:absolute;left:0;top:0;border:3px solid var(--gold);border-radius:14px;pointer-events:none;box-shadow:0 0 0 2px rgba(0,0,0,.6),0 10px 30px rgba(0,0,0,.5)}
 #lens::before,#lens::after{content:"";position:absolute;left:50%;top:50%;background:rgba(255,240,200,.7)}
 #lens::before{width:14px;height:2px;margin:-1px 0 0 -7px}
@@ -76,7 +79,7 @@ h1,h2,.num,button{font-family:"Lilita One",Nunito,system-ui,sans-serif;font-weig
 #toast{position:absolute;left:50%;top:96px;transform:translateX(-50%);background:rgba(24,15,10,.94);border:2px solid var(--gold);border-radius:14px;padding:10px 18px;text-align:center;pointer-events:none;max-width:calc(100% - 24px)}
 #toast b{display:block;font:24px "Lilita One",sans-serif;color:var(--gold);font-weight:400}
 #toast span{color:var(--mute);font-weight:700;font-size:14px}
-#lensBtn[aria-pressed=true],#mute[aria-pressed=true]{border-color:var(--gold);color:var(--gold)}
+#lensBtn[aria-pressed=true]{border-color:var(--gold)!important;color:var(--gold);background:rgba(245,185,58,.14)!important}
 .short{display:none}
 #win{position:fixed;inset:0;z-index:11;display:grid;place-items:center;background:radial-gradient(circle at 50% 45%,rgba(255,207,74,.35),rgba(40,16,6,.94) 60%);padding:16px}
 #win[hidden]{display:none}
@@ -87,10 +90,27 @@ h1,h2,.num,button{font-family:"Lilita One",Nunito,system-ui,sans-serif;font-weig
 .win-btns button{font:24px "Lilita One",sans-serif;padding:10px 30px;border-radius:14px;border:0;background:var(--gold);color:var(--gold-ink);cursor:pointer;box-shadow:0 5px 0 #8a560f;min-height:52px}
 .meter{height:8px;border-radius:5px;background:#3a2919;margin-top:5px;overflow:hidden}
 #hint{position:absolute;left:50%;bottom:86px;transform:translateX(-50%);background:rgba(24,15,10,.92);border:2px solid var(--gold);color:var(--ink);padding:8px 14px;border-radius:12px;font-weight:800;pointer-events:none;white-space:nowrap;max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis}
-#tools{position:absolute;right:10px;bottom:10px;display:flex;gap:6px}
-#tools button{min-width:44px;height:44px;padding:0 12px;border-radius:10px;border:2px solid var(--line);background:rgba(33,22,15,.92);color:var(--ink);font-size:17px;cursor:pointer}
-#tools button:hover{border-color:var(--gold)}
-#shopToggle{display:none}
+#tools{position:absolute;right:10px;bottom:10px;display:flex;align-items:center;gap:4px;padding:6px;border-radius:18px;background:linear-gradient(180deg,rgba(38,26,18,.62),rgba(18,12,8,.62));border:1px solid rgba(255,220,160,.13);box-shadow:0 8px 24px rgba(0,0,0,.35);backdrop-filter:blur(8px)}
+#tools button{min-width:44px;height:44px;padding:0 12px;border-radius:12px;border:1px solid transparent;background:transparent;color:var(--ink);font-size:17px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;transition:background .15s,border-color .15s}
+#tools button:hover{background:rgba(255,235,200,.1);border-color:rgba(245,185,58,.5)}
+#tools button svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#tools .sep{width:1px;height:26px;background:rgba(255,220,160,.16);margin:0 3px}
+#dropAll{background:linear-gradient(180deg,#f8c552,#e09a1e)!important;color:var(--gold-ink)!important;box-shadow:0 3px 0 #8a560f;border:0!important}
+#dropAll svg{stroke-width:2.4}
+#dropAll:hover{filter:brightness(1.08)}
+/* hidden interface: only the restore button stays */
+#showUi{position:absolute;right:12px;top:12px;z-index:3;height:48px;min-width:48px;padding:0 14px 0 12px;border-radius:24px;display:flex;align-items:center;gap:8px;border:1px solid rgba(255,220,160,.2);background:rgba(20,13,9,.55);backdrop-filter:blur(8px);color:var(--ink);font:20px "Lilita One",sans-serif;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.35);opacity:.8;transition:opacity .2s,background .2s;animation:pop-in .25s ease-out}
+#showUi:hover,#showUi:focus-visible{opacity:1;background:rgba(40,27,18,.85)}
+#showUi:focus-visible{outline:3px solid var(--cyan);outline-offset:2px}
+#showUi svg{width:24px;height:24px;fill:none;stroke:var(--gold);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#showUi span{color:var(--gold)}
+#showUi span::before{content:"";display:inline-block;width:.6em;height:.6em;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ffe6a0,var(--gold) 55%,#b87a12);margin-right:.3em}
+#showUi[hidden]{display:none}
+@keyframes pop-in{from{transform:scale(.6);opacity:0}}
+body.zen{grid-template-columns:minmax(0,1fr)}
+body.zen #panel,body.zen #bar,body.zen #weapons,body.zen #tools,body.zen #ruler,body.zen #marker,body.zen #hint{display:none!important}
+body.zen #stage{border:0}
+#shopToggle{display:none!important}
 
 /* side panel */
 #panel{background:var(--panel);display:flex;flex-direction:column;overflow:hidden}
@@ -138,13 +158,13 @@ h2{margin:6px 0 8px;font-size:20px;color:var(--ink)}
 .card p{font-size:18px;color:var(--ink);margin:14px auto 22px;max-width:440px}
 #startBtn{font-size:26px;padding:12px 34px;border-radius:16px;border:0;background:var(--gold);color:var(--gold-ink);cursor:pointer;box-shadow:0 6px 0 #8a560f;min-height:56px}
 #startBtn:disabled{opacity:.7;cursor:progress}
-#dropAll{border-color:var(--gold)!important;color:var(--gold)}
 #startBtn:active{transform:translateY(3px);box-shadow:0 3px 0 #8a560f}
 .card .small{font-size:14px;color:var(--mute);margin-top:18px}
 
 
 /* icon buttons in the toolbar */
 #tools button.ico{width:44px;min-width:44px;padding:0;display:grid;place-items:center}
+#tools button.ico svg{margin:auto}
 .ico svg,.vol-mute svg,.vol-test svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .ico svg .fill{fill:currentColor;stroke:none}
 #mute .x{display:none}#mute[aria-pressed=true] .x{display:block}#mute[aria-pressed=true] .w1,#mute[aria-pressed=true] .w2{display:none}
@@ -266,22 +286,33 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
   #shop{display:block}
   .grp{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
   .grp h3,.grp p{grid-column:1/-1}
-  #weapons{left:auto;right:6px;bottom:124px;flex-direction:column;gap:5px}
-  .wpn{width:56px;height:56px}.wpn kbd{display:none}.wpn .wn{font-size:12px}.wpn svg{width:20px;height:20px}
+  #weapons{left:auto;right:6px;bottom:72px;flex-direction:column;gap:4px;padding:4px;border-radius:14px}
+  .wpn{width:52px;height:52px}.wpn kbd{display:none}.wpn .wn{font-size:12px}.wpn svg{width:20px;height:20px}
   #hint{bottom:112px}
-  #shopToggle{display:block}
-  #tools{left:52px;right:6px;bottom:6px;flex-wrap:wrap;justify-content:flex-end;gap:5px}
-  #tools button{padding:0 10px;font-size:15px}
+  #shopToggle{display:inline-flex!important;background:rgba(245,185,58,.14)!important;color:var(--gold)!important}
+  #tools{left:6px;right:6px;bottom:6px;justify-content:space-between;gap:2px;padding:4px;border-radius:14px;overflow-x:auto;scrollbar-width:none}
+  #tools button{padding:0 9px;font-size:15px;gap:5px;flex:none}
+  #tools .sep,#fitBtn,#zoomIn,#zoomOut{display:none!important}
+  #shopToggle span{display:none}
+  #shopToggle{position:relative}
+  #shopToggle.can-buy::after{content:"";position:absolute;top:6px;right:6px;width:9px;height:9px;border-radius:50%;background:#7ff0c8;box-shadow:0 0 0 2px #1a110b,0 0 8px #7ff0c8}
+  #toCenter,.pct{display:none}
+  #depthChip{flex:1 1 110px}
+  .chip .num{font-size:17px}#coinChip .num{font-size:20px}
+  .meter{height:5px;margin-top:3px}
   .full{display:none}.short{display:inline}
-  #bar{gap:6px;inset:6px 6px auto 6px}
-  .chip{padding:4px 9px;border-radius:10px}.chip small{font-size:12px}
+  #bar{gap:5px;inset:6px 6px auto 6px}
+  .chip{padding:4px 8px;border-radius:11px;gap:6px}.chip small{font-size:11px}
+  .ci{display:none}
   .chip .num{font-size:18px}#coinChip .num{font-size:22px}
   #depthChip{flex-basis:170px}
-  #bar{inset:6px 6px auto 50px}
-  #ruler{width:46px}
+  #bar{inset:6px 6px auto 30px}
+  #ruler{width:120px}
+  #showUi{right:6px;top:6px}
   #toast{top:auto;bottom:70px}
   #toast b{font-size:19px}
 }
+@media (max-width:520px){.grp{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -293,12 +324,12 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
   <div id="marker" hidden></div>
   <canvas id="ruler" aria-hidden="true"></canvas>
   <div id="bar">
-    <div class="chip" id="coinChip"><small>Coins</small><span class="num" id="coins">0</span></div>
-    <div class="chip" id="depthChip"><small>Deepest below sea level · <span id="layer">Crust</span></small><span class="num" id="depth">0 m</span><div class="meter"><div id="depthBar"></div></div><small id="toCenter">6,371 km to the center of the Earth</small></div>
-    <div class="chip"><small>Rocks mined · <span id="minedPct">0%</span></small><span class="num" id="mined">0</span></div>
-    <div class="chip"><small>Balls in flight</small><span class="num" id="balls">0</span></div>
-    <div class="chip" id="comboChip" hidden><small>Combo</small><span class="num" id="combo">0</span></div>
-    <div class="chip" id="frenzyChip" hidden><small>Crystal frenzy</small><span class="num" id="frenzy">×2</span></div>
+    <div class="chip" id="coinChip"><div class="cv"><small>Coins</small><span class="num" id="coins">0</span></div></div>
+    <div class="chip" id="depthChip"><svg class="ci" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v14m-5-5 5 5 5-5M5 21h14"/></svg><div class="cv"><small><span id="layer">Crust</span> · deepest</small><span class="num" id="depth">0 m</span><div class="meter"><div id="depthBar"></div></div><small id="toCenter">6,371 km to the center of the Earth</small></div></div>
+    <div class="chip"><svg class="ci" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/></svg><div class="cv"><small>Rocks<span class="pct"> · <span id="minedPct">0%</span></span></small><span class="num" id="mined">0</span></div></div>
+    <div class="chip"><svg class="ci" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><path d="M9.5 9.5a3 3 0 0 1 3-1.5"/></svg><div class="cv"><small>Balls</small><span class="num" id="balls">0</span></div></div>
+    <div class="chip" id="comboChip" hidden><div class="cv"><small>Combo</small><span class="num" id="combo">0</span></div></div>
+    <div class="chip" id="frenzyChip" hidden><div class="cv"><small>Frenzy</small><span class="num" id="frenzy">×2</span></div></div>
   </div>
   <div id="weapons" role="radiogroup" aria-label="Weapon"></div>
   <div id="lens" hidden><span id="lensZoom">×6</span></div>
@@ -306,17 +337,21 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
   <div id="hint" hidden></div>
   <div id="saved" hidden>Saved</div>
   <div id="fps" hidden></div>
-  <div id="tools">
-    <button id="shopToggle" type="button">Upgrades</button>
-    <button id="dropAll" type="button" title="Drop every ball you have room for"><span class="full">Drop all</span><span class="short">All</span></button>
-    <button id="zoomOut" type="button" aria-label="Zoom out">−</button>
-    <button id="zoomIn" type="button" aria-label="Zoom in">+</button>
-    <button id="fitBtn" type="button">Fit</button>
-    <button id="lensBtn" type="button" aria-pressed="false"><span class="full">Magnifier</span><span class="short">Lens</span></button>
+  <div id="tools" role="toolbar" aria-label="Game tools">
+    <button id="shopToggle" type="button" title="Upgrades"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6m-6 6 6-6 6 6"/></svg><span>Upgrades</span></button>
+    <button id="dropAll" class="wide" type="button" title="Drop every ball you have room for"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="8" r="2.6"/><circle cx="17" cy="8" r="2.6"/><circle cx="12" cy="15" r="2.6"/><path d="M12 20.5v1"/></svg><span class="full">Drop all</span><span class="short">All</span></button>
+    <i class="sep" aria-hidden="true"></i>
+    <button id="zoomOut" class="ico" type="button" aria-label="Zoom out" title="Zoom out (−)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M8 10.5h5"/></svg></button>
+    <button id="zoomIn" class="ico" type="button" aria-label="Zoom in" title="Zoom in (+)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M8 10.5h5M10.5 8v5"/></svg></button>
+    <button id="fitBtn" class="ico" type="button" aria-label="Fit the width" title="Fit width (F)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18M3 12l4-4m-4 4 4 4m14-4-4-4m4 4-4 4M3 5v14M21 5v14"/></svg></button>
+    <button id="lensBtn" class="ico" type="button" aria-pressed="false" aria-label="Magnifier" title="Magnifier (Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="12" height="12" rx="3"/><path d="M14 14l6.5 6.5M7 9.5h5M9.5 7v5"/></svg></button>
+    <i class="sep" aria-hidden="true"></i>
     <button id="mute" class="ico" type="button" aria-pressed="false" aria-label="Mute all sound" title="Mute (M)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" class="fill"/><path class="w1" d="M16 9.5a3.5 3.5 0 0 1 0 5"/><path class="w2" d="M18.5 7a7 7 0 0 1 0 10"/><path class="x" d="M16 9l5 6m0-6l-5 6"/></svg></button>
     <button id="settingsBtn" class="ico" type="button" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"/><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.5 7.5 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.5 7.5 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.5 7.5 0 0 0 1.7 1l.3 2.5h4l.4-2.5a7.5 7.5 0 0 0 1.7-1l2.4 1 2-3.4z"/></svg></button>
+    <button id="hideUi" class="ico" type="button" aria-label="Hide the interface" title="Hide the interface (H)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.8"/><path d="M4 20 20 4"/></svg></button>
     <button id="menuBtn" class="ico" type="button" aria-label="Menu" title="Menu (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
   </div>
+  <button id="showUi" type="button" hidden aria-label="Show the interface" title="Show the interface (H)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.8"/></svg><span id="zenCoins">0</span></button>
 </main>
 <aside id="panel">
   <div class="brand"><h1>Pixel Quarry</h1><p>Dig 6,371 km to the center of the Earth.</p></div>
@@ -407,6 +442,7 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
       <kbd>Wheel</kbd>: zoom where you point (up to ×10) · <kbd>Z</kbd>: magnifier<br>
       <kbd>Shift</kbd>+<kbd>Wheel</kbd>, <kbd>W</kbd><kbd>S</kbd> or <kbd>Space</kbd>+drag: scroll<br>
       <kbd>Right-drag</kbd>: pan · <kbd>F</kbd>: fit width · <kbd>M</kbd>: mute · <kbd>F5</kbd>: save<br>
+      <kbd>H</kbd>: hide or show the interface (or the eye button)<br>
       Red striped blocks are TNT: hit one to blow a crater<br>
       Touch: tap to drop, two fingers to pan and zoom
     </div>
@@ -426,7 +462,7 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
       <p><b>4. Weapons.</b> Pick a weapon on the weapon bar (or keys 1–4). <b>Bombs</b> blow up on contact, <b>drills</b> grind straight down, and the <b>laser</b> burns a column from the sky and recharges by itself. Unlock them in the Upgrades panel; each has its own upgrades.</p>
       <p><b>5. Upgrade.</b> Damage makes every weapon stronger. Critical hits, ore luck, the prospector and treasure hunter make you richer.</p>
       <p><b>6. Go deep.</b> The ruler on the left shows the real depth in km. Each layer of the Earth hides its own glowing cave. Reach the center, 6,371 km down, to win.</p>
-      <p><b>Look closer:</b> zoom with the wheel or two fingers, and use the magnifier to see cracks up close.</p>
+      <p><b>Look closer:</b> zoom with the wheel or two fingers, and use the magnifier to see cracks up close. The eye button (or <b>H</b>) hides the whole interface; tap the small eye in the corner to bring it back.</p>
     </div>
     <footer class="sheet-foot"><span></span><button id="helpDone" class="primary" type="button">Got it</button></footer>
   </div>

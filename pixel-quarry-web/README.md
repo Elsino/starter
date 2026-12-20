@@ -40,9 +40,13 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
   - Laser: a beam from the sky that burns down one column and recharges; power, beam time, recharge, width
   - Extras: ore luck, prospector, treasure hunter, crystal frenzy
 - The field is still stored as 10M bytes in 160 chunks (256×256), generated from a seed on demand
-- **Fake-3D look**: one shader per chunk lights the rock like a raised slab: bevelled edges lit from the upper left,
-  per-material bumps (pebbly soil, layered clay, cobbled mantle rock, veined deep rock, faceted shiny ore,
-  flowing molten iron, a white-hot core), a visible side wall under every ledge and a soft cast shadow
+- **Realistic blocks**: every material has a baked photo-like texture (grass blades, pebbly soil, layered
+  clay with drying cracks, granite with hairline fractures, dark mantle rock with green crystals, ore nuggets,
+  wooden chests, molten iron that flows across blocks). Each block shows its own patch, lit with bump
+  mapping, chamfered edges, seams and shiny ore highlights; the fine detail fades out smoothly when zoomed out
+- **Fractures**: hits flash the block, grow glowing fresh cracks with lit edges, chip off grit, and badly
+  cracked blocks keep crumbling until they break
+- **Fake-3D look**: bevelled edges lit from the upper left, a visible side wall under every ledge and a soft cast shadow
 - Balls are shaded spheres with a shadow, a glow that grows with depth and a little motion stretch
 - Sky with sun, drifting clouds, hills, a far-off town and trees; dark rock frames the field edges
 - Digging opens onto a glowing cavern that is different in every real layer: a flooded cave with a
@@ -59,7 +63,10 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
   glowing laser beams, chest and crystal bursts, a violet frenzy glow
 - **TNT blocks** (red, striped) blow round craters and can chain
 - 25 upgrades, free ball when broke; the balance bot (with weapons) reaches the core in about an hour
-- HUD with real depth in km, a **depth ruler**, milestone messages for each real layer, minimap, win screen
+- Glassy HUD: compact chips at the top, an icon toolbar and a weapon dock; a **slim see-through depth ruler**
+  with layer labels floating over the map; milestone messages for each real layer, minimap, win screen
+- **Hide the interface** with the eye button or H: only a small eye (with your coins) stays; tap it to bring
+  everything back. The choice is remembered
 - **Zoom** with the wheel where you point (up to ×10) and a **magnifier** lens (Z) that follows the cursor
 - **Saving** in the browser (IndexedDB, compressed; autosave every 20 s), New game button
 - **Main menu** (Start / Resume, New game, Settings, How to play); Esc pauses the game and opens it

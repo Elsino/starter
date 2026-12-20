@@ -58,21 +58,36 @@ const FRAG = /* glsl */`
   vec3 pal(float id) { return texelFetch(palette, ivec2(int(id), 0), 0).rgb; }
   bool emissive(float id) { return (id > 5.5 && id < 6.5) || (id > 29.5 && id < 30.5) || (id > 22.5 && id < 23.5); }
 
-  // per-material surface detail, baked once into a 4×3 atlas of 256×256 tiles (see BAKE):
-  // r = height (bumps that catch the light), g = flow pattern, b = grain, a = tint
+  // per-material surface detail, baked once into a 4×3 atlas of 512×512 tiles (see BAKE), 4 texels per field pixel:
+  // r = height (bumps), g = flow (molten iron, core), b = colour mix 1, a = colour mix 2 (grains, pebbles, nuggets)
+  const float TS = 512.0, TEX = 4.0;
+  const vec2 ATLAS = vec2(2048.0, 1536.0);
   int tileOf(float id) {
     if (id < 6.5) return int(id) - 1;              // grass, soil, clay, upper mantle, lower mantle, molten iron
     if (id < 13.5) return 6;                       // ore and diamond
-    if (id < 21.5) return 7;                       // TNT
-    if (id < 22.5) return 2;                       // treasure chest (wood grain)
+    if (id < 22.5) return 7;                       // TNT and treasure chests (wood)
     if (id < 23.5) return 6;                       // power crystal (facets)
     if (id < 30.5) return 8;                       // inner core
     return 9;                                      // bedrock
   }
-  vec4 det(int t, vec2 c) { return texelFetch(detailMap, ivec2(t % 4, t / 4) * 256 + ivec2(mod(c, 256.0)), 0); }
-  float height(int t, vec2 c) {
-    if (t == 7) return mod(c.y, 5.0) < 1.0 ? 0.0 : 0.6;   // crate planks
-    return det(t, c).r * 3.5 - 1.0;
+  // mip-mapped lookup in one tile; q in texels, gx/gy = texel footprint of this screen pixel
+  vec4 tex(int t, vec2 q, vec2 gx, vec2 gy) {
+    vec2 w = clamp(mod(q, TS), 0.5, TS - 0.5);
+    vec2 base = vec2(float(t % 4), float(t / 4)) * TS;
+    return textureGrad(detailMap, (base + w) / ATLAS, gx / ATLAS, gy / ATLAS);
+  }
+  // three natural colours per material, mixed by the baked b and a channels
+  vec3 albedo(int t, float id, vec4 d) {
+    vec3 a, b, k;
+    if (t == 0)      { a = vec3(0.12, 0.23, 0.05); b = vec3(0.30, 0.50, 0.13); k = vec3(0.66, 0.76, 0.33); }
+    else if (t == 1) { a = vec3(0.16, 0.10, 0.06); b = vec3(0.40, 0.27, 0.16); k = vec3(0.58, 0.53, 0.46); }
+    else if (t == 2) { a = vec3(0.42, 0.19, 0.10); b = vec3(0.70, 0.40, 0.23); k = vec3(0.84, 0.68, 0.52); }
+    else if (t == 3) { a = vec3(0.20, 0.21, 0.23); b = vec3(0.62, 0.62, 0.64); k = vec3(0.76, 0.60, 0.55); }
+    else if (t == 4) { a = vec3(0.07, 0.09, 0.10); b = vec3(0.27, 0.30, 0.30); k = vec3(0.36, 0.50, 0.19); }
+    else if (t == 6) { a = vec3(0.19, 0.18, 0.19); b = vec3(0.43, 0.42, 0.43); k = min(vec3(1.0), pal(id) * 1.2); }
+    else if (t == 9) { a = vec3(0.035, 0.03, 0.045); b = vec3(0.16, 0.15, 0.18); k = vec3(0.36, 0.34, 0.42); }
+    else             { a = pal(id) * 0.6; b = pal(id); k = pal(id) * 1.2; }
+    return mix(mix(a, b, d.b), k, d.a);
   }
 
   vec3 depthGrade(vec3 c, float y) {
@@ -90,104 +105,117 @@ const FRAG = /* glsl */`
     float r = rawId(lc);
 
     if (r > 0.002) {
-      // ---------- front face ----------
+      // ---------- front face: a cut block of real-looking rock ----------
       float id = floor(r * 255.0 + 0.5);
-      vec3 c = pal(id);
-      // bevel: how much air is nearby on each side
+      // bevel where the rock meets air
       float gx = 0.0, gy = 0.0;
       for (int k = 1; k <= 3; k++) {
         float w = float(4 - k) / 6.0;
         gx += w * (solid(lc + ivec2(k, 0)) - solid(lc - ivec2(k, 0)));
         gy += w * (solid(lc + ivec2(0, k)) - solid(lc - ivec2(0, k)));
       }
-      // blocks: 16×16 pixels each, every block with its own patch of texture and tint
-      vec2 bl = mod(cell, 16.0), bIdx = floor(cell / 16.0);
+      vec2 bIdx = floor(p / 16.0), bl = p - bIdx * 16.0;          // block, and position inside it (continuous)
       float bh = hash(bIdx * 3.1 + 7.0), bh2 = hash(bIdx * 1.7 + 31.0);
-      vec2 dc = cell + floor(vec2(bh, bh2) * 16.0) * 16.0;
       int t = tileOf(id);
-      vec4 d0 = det(t, dc);
-      float h0 = height(t, dc), bx = 0.0, by = 0.0;
-      if (detail > 0.0) {                       // fine bumps only when they are big enough to see
-        bx = (height(t, dc + vec2(1, 0)) - h0) * detail;
-        by = (height(t, dc + vec2(0, 1)) - h0) * detail;
+      bool grassTop = false;
+      if (id < 1.5) {                                                // grass on top of a soil block
+        float edge = 3.0 + 2.5 * hash(vec2(floor(p.x * 1.5), 3.0));
+        if (bl.y < edge) grassTop = true; else t = 1;
+        if (!grassTop) id = 2.0;
       }
-      vec3 n = normalize(vec3(-(gx * 1.6 + bx * 0.9), -(gy * 1.6 + by * 0.9), 1.0));
-      vec3 L = normalize(LIGHT);
-      float diff = dot(n, L);
-      float shade = 0.45 + 0.96 * max(diff, 0.0);
+      // every block shows its own 64×64-texel patch of its material
+      vec2 q = bl * TEX + floor(vec2(bh, bh2) * 8.0) * 64.0;
+      vec2 dgx = dFdx(p) * TEX, dgy = dFdy(p) * TEX;
+      float fp = max(1.0, max(length(dgx), length(dgy)));
+      vec4 d0 = tex(t, q, dgx, dgy);
+      // bumps from the height map (sampled one footprint apart, so they fade out smoothly when zoomed out)
+      float hx = tex(t, q + vec2(fp, 0.0), dgx, dgy).r, hy = tex(t, q + vec2(0.0, fp), dgx, dgy).r;
+      vec2 bump = vec2(hx - d0.r, hy - d0.r) / fp * TEX * 1.6;
+      // chamfered block edges and the thin seam between blocks
+      vec2 e1 = 16.0 - bl;
+      float px = fwidth(p.x), far = smoothstep(0.7, 3.0, px);   // world pixels per screen pixel: fade fine detail when zoomed out
+      vec2 ch = (1.0 - far) * vec2(smoothstep(1.4, 0.0, bl.x) - smoothstep(1.4, 0.0, e1.x), smoothstep(1.4, 0.0, bl.y) - smoothstep(1.4, 0.0, e1.y));
+      float seam = mix(smoothstep(0.0, max(0.7, px), min(min(bl.x, e1.x), min(bl.y, e1.y))), 1.0, 0.75 * far);
+      vec3 n = normalize(vec3(-(gx * 1.6 + ch.x * 0.8 + bump.x), -(gy * 1.6 + ch.y * 0.8 + bump.y), 1.0));
+      vec3 L = normalize(LIGHT), Hv = normalize(L + vec3(0.0, 0.0, 1.0));
+      float diff = max(dot(n, L), 0.0);
+      float ao = mix(0.6, 1.05, d0.r) * (0.5 + 0.5 * seam);
 
-      // surface color variety
-      c *= 0.86 + 0.24 * h0 * detail + 0.1 * (d0.b - 0.5);
-      c *= 0.92 + 0.16 * bh;                                                                  // each block a little different
-      if (id < 1.5) {                                                                         // grass on top, soil below
-        float edgeY = 3.0 + floor(hash(vec2(cell.x, 3.0)) * 3.0);
-        if (bl.y > edgeY) c = pal(2.0) * (0.86 + 0.24 * h0 * detail + 0.1 * (d0.b - 0.5)) * (0.92 + 0.16 * bh);
-        else c = mix(c, vec3(0.62, 0.78, 0.3), 0.35 * d0.a);
-      }
+      vec3 c = albedo(t, id, d0) * (0.9 + 0.2 * bh);
+      float specK = t == 6 ? 0.25 + 0.9 * d0.a : t == 4 ? 0.05 + 0.4 * d0.a : t == 2 ? 0.1 : t == 3 ? 0.08 + 0.12 * d0.a : 0.05;
+      float shin = t == 6 ? 46.0 : 20.0;
       bool glow = emissive(id);
       if (id > 5.5 && id < 6.5) {                                                             // flowing molten iron
-        float m = det(5, cell + floor(vec2(time * 1.25, time * 3.0))).g;
-        c = mix(vec3(0.36, 0.06, 0.02), vec3(1.0, 0.52, 0.12), smoothstep(0.35, 0.78, m));
+        // one slow flow across blocks, two layers drifting apart so it churns
+        float m = 0.6 * tex(5, p * TEX + vec2(time * 6.0, time * 14.0), dgx, dgy).g
+                + 0.4 * tex(5, p * TEX * 1.7 + vec2(-time * 9.0, time * 5.0) + 300.0, dgx * 1.7, dgy * 1.7).g;
+        c = mix(vec3(0.22, 0.03, 0.01), vec3(1.0, 0.5, 0.1), smoothstep(0.3, 0.72, m));
+        c = mix(c, vec3(1.0, 0.86, 0.45), smoothstep(0.74, 0.9, m));                          // white-hot seams
+        c = mix(c * 0.35, c, smoothstep(0.3, 0.62, d0.r));                                    // dark cooled crust plates
       } else if (id > 29.5 && id < 30.5) {                                                    // white-hot core
-        float m = det(8, cell + floor(vec2(time * 5.0))).g;
-        c = mix(vec3(1.0, 0.66, 0.18), vec3(1.0, 0.97, 0.82), smoothstep(0.3, 0.8, m));
-      } else if (id > 22.5 && id < 23.5) {                                                    // power crystal: pulsing violet
-        c = mix(vec3(0.45, 0.16, 0.85), vec3(0.95, 0.75, 1.0), smoothstep(0.35, 0.95, d0.r + 0.15 * sin(time * 4.0 + bh * 6.0)));
+        float m = tex(8, q + vec2(time * 20.0), dgx, dgy).g;
+        c = mix(vec3(1.0, 0.62, 0.16), vec3(1.0, 0.97, 0.84), smoothstep(0.3, 0.8, m));
+      } else if (id > 22.5 && id < 23.5) {                                                    // power crystal: pulsing violet gem
+        c = mix(vec3(0.38, 0.12, 0.75), vec3(0.96, 0.78, 1.0), smoothstep(0.3, 0.95, d0.r + 0.15 * sin(time * 4.0 + bh * 6.0)));
         c *= 0.85 + 0.3 * (0.5 + 0.5 * sin(time * 3.0 + bIdx.x));
-      } else if (id > 21.5 && id < 22.5) {                                                    // treasure chest: planks + gold
-        c *= mod(bl.y, 5.0) < 1.0 ? 0.6 : 1.0;
-        bool band = bl.x < 2.0 || bl.x > 13.0 || bl.y < 2.0 || bl.y > 13.0 || (bl.y > 6.0 && bl.y < 9.0);
-        if (band) c = vec3(0.98, 0.78, 0.25) * (0.8 + 0.3 * d0.b);
-        if (bl.x > 6.0 && bl.x < 9.0 && bl.y > 5.0 && bl.y < 11.0) c = vec3(0.3, 0.2, 0.08);  // lock
-        c += vec3(0.25, 0.18, 0.0) * step(0.985, hash(cell + floor(time * 3.0)));               // glint
-      } else if (id > 20.5 && id < 21.5) {                                                    // TNT: striped, pulsing
-        c *= mod(bl.x + bl.y, 6.0) < 3.0 ? 1.0 : 0.62;                                       // diagonal warning stripes
-        c += 0.12 * sin(time * 6.0 + bIdx.x + bIdx.y);
+        specK = 0.9; shin = 60.0;
+      } else if (id > 21.5 && id < 22.5) {                                                    // treasure chest: planks and gold
+        c = mix(vec3(0.26, 0.14, 0.06), vec3(0.56, 0.34, 0.16), d0.b);
+        if (mod(bl.y, 5.0) < 0.6) c *= 0.45;
+        bool band = bl.x < 2.0 || bl.x > 14.0 || bl.y < 2.0 || bl.y > 14.0 || (bl.y > 6.5 && bl.y < 9.0);
+        if (band) { c = vec3(0.95, 0.74, 0.25) * (0.75 + 0.35 * d0.b); specK = 1.0; shin = 50.0; }
+        if (bl.x > 6.5 && bl.x < 9.5 && bl.y > 5.5 && bl.y < 10.5) c = vec3(0.22, 0.15, 0.06);  // lock
+      } else if (id > 20.5 && id < 21.5) {                                                    // TNT: red painted crate, stripes
+        c = mix(vec3(0.5, 0.07, 0.04), vec3(0.86, 0.18, 0.1), d0.b);
+        c *= mod(bl.x + bl.y, 6.0) < 3.0 ? 1.0 : 0.6;
+        if (mod(bl.y, 5.0) < 0.5) c *= 0.6;
+        c += 0.1 * sin(time * 6.0 + bIdx.x + bIdx.y);
+        specK = 0.15;
       }
-      // block rims: lit top-left edge, shaded bottom-right edge
-      if (bl.x < 1.0 || bl.y < 1.0) c *= 1.16;
-      else if (bl.x > 14.0 || bl.y > 14.0) c *= 0.74;
+      if (grassTop) c *= 0.9 + 0.25 * d0.r;
 
-      // damage: the block cracks in steps, from a point near its middle out to its edges
-      float w = texelFetch(wearMap, lc >> 4, 0).r;
+      // damage: the block cracks in steps; a fresh hit makes the cracks glow and grow
+      vec2 wf = texelFetch(wearMap, lc >> 4, 0).rg;
+      float w = wf.r, fl = wf.g;
       if (w > 0.0) {
-        float stage = ceil(w * 7.0) / 7.0;
-        c *= 1.0 - 0.32 * stage;
-        vec2 q = bl + 0.5 - (vec2(5.0) + 6.0 * vec2(bh2, bh));
-        bool crack = false, rim = false;
+        float stage = ceil(w * 7.0) / 7.0, grow = 1.0 - 0.5 * fl;
+        c *= 1.0 - 0.25 * stage;
+        vec2 cq = bl - (vec2(5.0) + 6.0 * vec2(bh2, bh));
+        float aa = max(fwidth(p.x), 0.03), crackA = 0.0, rimA = 0.0;
         int rays = 3 + int(stage * 4.0);
         for (int i = 0; i < 7; i++) {
           if (i >= rays) break;
           float fi = float(i);
           float a = 6.2832 * (fi / float(rays) + 0.25 * hash(bIdx + fi * 11.0));
           vec2 d = vec2(cos(a), sin(a));
-          float along = dot(q, d), across = q.x * d.y - q.y * d.x;
+          float along = dot(cq, d), across = cq.x * d.y - cq.y * d.x;
           float u = along * 0.45, uf = fract(u);
-          vec2 seed = bIdx * 2.3 + vec2(0.0, fi * 7.0);
-          float jag = (mix(hash(seed + vec2(floor(u), 0.0)), hash(seed + vec2(floor(u) + 1.0, 0.0)), uf * uf * (3.0 - 2.0 * uf)) - 0.5)
+          vec2 sd = bIdx * 2.3 + vec2(0.0, fi * 7.0);
+          float jag = (mix(hash(sd + vec2(floor(u), 0.0)), hash(sd + vec2(floor(u) + 1.0, 0.0)), uf * uf * (3.0 - 2.0 * uf)) - 0.5)
                       * 3.0 * min(1.0, along * 0.3);
-          float len = stage * (8.0 + 8.0 * hash(bIdx + fi * 5.3));
-          float dist = abs(across - jag);
-          if (along > -0.5 && along < len) {
-            if (dist < 0.5 + 0.3 * stage * (1.0 - along / len)) crack = true;
-            else if (dist < 1.25) rim = true;
-          }
+          float len = stage * (8.0 + 8.0 * hash(bIdx + fi * 5.3)) * grow;
+          float tip = smoothstep(len, len - 1.5, along) * step(-0.5, along);
+          float dist = abs(across - jag), th = 0.25 + 0.4 * stage * (1.0 - clamp(along / len, 0.0, 1.0));
+          crackA = max(crackA, tip * (1.0 - smoothstep(th - aa, th + aa, dist)));
+          rimA = max(rimA, tip * (1.0 - smoothstep(th + 0.5 - aa, th + 1.1 + aa, dist)));
         }
-        if (crack) { c *= 0.22; shade = min(shade, 0.6); }
-        else if (rim) c *= 1.12;                                                              // lit crack edge
-        else if (hash(cell * 1.37 + 5.1) > 1.0 - stage * 0.12) c = mix(c, vec3(1.0, 0.93, 0.8), 0.25); // chipped fleck
+        diff *= 1.0 - 0.6 * crackA;
+        c = mix(c, c * 0.1, crackA);
+        c *= 1.0 + 0.18 * (rimA - crackA);                                                    // lit lips of the fracture
+        c += crackA * fl * vec3(1.0, 0.5, 0.15) * 1.4;                                        // a fresh fracture glows hot
       }
 
-      if (glow) c *= 0.78 + 0.3 * shade;
-      else c = depthGrade(c * shade, cell.y);
-
-      if (id > 12.5 && id < 13.5) c = mix(c, vec3(0.5, 1.0, 1.0), 0.25 * step(0.6, d0.r));      // diamond: icy facets
-      if ((id > 9.5 && id < 13.5) || (id > 22.5 && id < 23.5)) {                             // ore: shiny facets + sparkle
-        vec3 hv = normalize(L + vec3(0.0, 0.0, 1.0));
-        c += pow(max(dot(n, hv), 0.0), 22.0) * 0.55;
-        c += 0.5 * step(0.993, hash(cell + floor(time * 4.0)));
+      vec3 col;
+      if (glow) col = c * (0.78 + 0.3 * diff) + pow(max(dot(n, Hv), 0.0), 30.0) * 0.25;
+      else {
+        col = c * (0.34 * ao + 0.9 * diff);
+        col += pow(max(dot(n, Hv), 0.0), shin) * specK * (t == 6 ? mix(vec3(1.0), c * 1.6, 0.5) : vec3(1.0));
+        col = depthGrade(col, p.y);
       }
-      outColor = vec4(c, 1.0);
+      if ((id > 9.5 && id < 13.5) || (id > 22.5 && id < 23.5))
+        col += 0.6 * step(0.995, hash(floor(p * 2.0) + floor(time * 4.0))) * d0.a;            // ore glints
+      col += fl * 0.2 * vec3(1.0, 0.9, 0.75);                                                 // the whole block flashes when hit
+      outColor = vec4(col, 1.0);
       return;
     }
 
@@ -227,24 +255,26 @@ const BAKE_VERT = /* glsl */`void main() { gl_Position = vec4(position.xy, 0.0, 
 const BAKE_FRAG = /* glsl */`
   precision highp float; precision highp int;
   out vec4 outColor;
+  const float TS = 512.0;
   float hashI(vec2 i) {
     uvec2 v = uvec2(ivec2(i) + 65536) * 1664525u + 1013904223u;
     v.x += v.y * 1664525u; v.y += v.x * 1664525u; v ^= v >> 16u;
     v.x += v.y * 1664525u; v.y += v.x * 1664525u; v ^= v >> 16u;
     return float(v.x) * (1.0 / 4294967295.0);
   }
-  // value noise that repeats every P lattice cells (so every 256 pixels when sampled at c * P / 256)
+  // value noise that repeats every P lattice cells (so every tile when sampled at c / TS * P)
   float vn(vec2 p, vec2 P) {
     vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
     return mix(mix(hashI(mod(i, P)), hashI(mod(i + vec2(1, 0), P)), u.x),
                mix(hashI(mod(i + vec2(0, 1), P)), hashI(mod(i + vec2(1, 1), P)), u.x), u.y);
   }
   float fbm(vec2 c, float P) {
-    vec2 q = c / 256.0;
-    return vn(q * P, vec2(P)) * 0.55 + vn(q * P * 2.0 + 17.0, vec2(P * 2.0)) * 0.3 + vn(q * P * 4.0 + 41.0, vec2(P * 4.0)) * 0.15;
+    vec2 q = c / TS;
+    return vn(q * P, vec2(P)) * 0.5 + vn(q * P * 2.0 + 17.0, vec2(P * 2.0)) * 0.25
+         + vn(q * P * 4.0 + 41.0, vec2(P * 4.0)) * 0.15 + vn(q * P * 8.0 + 73.0, vec2(P * 8.0)) * 0.1;
   }
   vec3 voro(vec2 c, float P) {             // nearest, second nearest, and a random value of the nearest cell
-    vec2 p = c / 256.0 * P, i = floor(p), f = fract(p);
+    vec2 p = c / TS * P, i = floor(p), f = fract(p);
     float d1 = 8.0, d2 = 8.0, id = 0.0;
     for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
       vec2 g = vec2(x, y), k = mod(i + g, vec2(P));
@@ -254,23 +284,52 @@ const BAKE_FRAG = /* glsl */`
     }
     return vec3(d1, d2, id);
   }
+  float fracture(vec2 c, float P, float w) { vec3 v = voro(c, P); return 1.0 - smoothstep(0.0, w, v.y - v.x); }
   void main() {
     ivec2 fc = ivec2(gl_FragCoord.xy);
-    int t = fc.x / 256 + 4 * (fc.y / 256);
-    vec2 c = vec2(fc % 256);
-    float h = 0.0, g = 0.0;
-    if (t == 0) h = vn(c / 256.0 * vec2(230.0, 36.0), vec2(230.0, 36.0)) * 0.9;                       // grass blades
-    else if (t == 1) { vec3 v = voro(c, 51.0);                                                          // soil + pebbles
-      h = fbm(c, 31.0) * 0.8 + (1.0 - smoothstep(0.22, 0.42, v.x)) * step(0.72, v.z) * 0.9; }
-    else if (t == 2) h = sin(c.y * (6.2831853 * 20.0 / 256.0) + fbm(c, 8.0) * 7.0) * 0.45
-                       + vn(c / 256.0 * 77.0, vec2(77.0)) * 0.3;                                         // layered clay
-    else if (t == 3) { vec3 v = voro(c, 28.0); h = smoothstep(0.0, 0.3, v.y - v.x) * 1.2 - v.x * 0.4; } // cobbles
-    else if (t == 4) h = fbm(c, 18.0) + (1.0 - smoothstep(0.0, 0.05, abs(vn(c / 256.0 * 6.0, vec2(6.0)) - 0.5))) * 0.7; // veins
-    else if (t == 5) { h = fbm(c, 13.0) * 0.6; g = fbm(c, 10.0); }                                      // molten iron
-    else if (t == 6) { vec3 v = voro(c, 64.0); h = 1.0 - v.x * 1.6; }                                   // faceted ore
-    else if (t == 8) { h = fbm(c, 15.0) * 0.5; g = fbm(c, 13.0); }                                      // inner core
-    else if (t == 9) h = fbm(c, 51.0) * 1.4;                                                            // bedrock
-    outColor = vec4(clamp((h + 1.0) / 3.5, 0.0, 1.0), g, hashI(c + vec2(500.0, 0.0)), hashI(c + vec2(0.0, 900.0)));
+    int t = fc.x / 512 + 4 * (fc.y / 512);
+    vec2 c = vec2(fc % 512);
+    float h = 0.5, g = 0.0, m1 = 0.5, m2 = 0.0, grain = hashI(c + vec2(500.0, 0.0));
+    if (t == 0) {                                                   // grass: dense blades with light tips
+      float b = vn(c / TS * vec2(300.0, 36.0), vec2(300.0, 36.0)), b2 = vn(c / TS * vec2(170.0, 22.0) + 5.0, vec2(170.0, 22.0));
+      h = 0.3 + 0.7 * max(b, b2); m1 = h; m2 = smoothstep(0.78, 0.97, max(b, b2)) * 0.6;
+    } else if (t == 1) {                                            // soil: crumbly dirt, grit and rounded pebbles
+      float n = fbm(c, 16.0);
+      vec3 v = voro(c, 56.0);
+      float peb = step(0.6, v.z) * (1.0 - smoothstep(0.2, 0.42, v.x)), dome = sqrt(max(0.0, 1.0 - v.x / 0.42));
+      h = n * 0.5 + grain * 0.14 + peb * (0.3 + 0.45 * dome);
+      m1 = clamp(n * 1.3 - 0.15 + (grain - 0.5) * 0.35, 0.0, 1.0); m2 = peb * (0.55 + 0.45 * v.z);
+    } else if (t == 2) {                                            // clay: strata, fine grain, drying cracks
+      float band = sin(c.y * (6.2831853 * 10.0 / TS) + fbm(c, 6.0) * 5.0);
+      float crack = fracture(c, 14.0, 0.035), fine = vn(c / TS * 160.0, vec2(160.0));
+      h = 0.55 + band * 0.15 + fine * 0.2 - crack * 0.5 + grain * 0.05;
+      m1 = clamp(0.5 + 0.35 * band + (fine - 0.5) * 0.35 - crack * 0.4, 0.0, 1.0); m2 = smoothstep(0.75, 1.0, band) * 0.6;
+    } else if (t == 3) {                                            // granite-like rock: mineral grains, hairline fractures
+      vec3 v = voro(c, 110.0);
+      float frac = fracture(c + 31.0, 9.0, 0.022), n = fbm(c, 20.0);
+      h = 0.45 + n * 0.35 + (v.z - 0.5) * 0.15 - smoothstep(0.08, 0.0, v.y - v.x) * 0.12 - frac * 0.5;
+      m1 = clamp(v.z * 0.8 + n * 0.4 - 0.1 - frac * 0.6, 0.0, 1.0); m2 = step(0.82, v.z) * 0.85 * (1.0 - frac);
+    } else if (t == 4) {                                            // dark mantle rock with green crystals
+      vec3 v = voro(c, 64.0);
+      float frac = fracture(c + 77.0, 7.0, 0.028), n = fbm(c, 24.0);
+      float xtal = step(0.74, v.z) * (1.0 - smoothstep(0.25, 0.45, v.x));
+      h = 0.4 + n * 0.4 + xtal * 0.3 - frac * 0.45 + grain * 0.06;
+      m1 = clamp(n - frac * 0.5, 0.0, 1.0); m2 = xtal;
+    } else if (t == 5) { h = fbm(c, 13.0) * 0.6 + 0.2; g = fbm(c, 10.0); m1 = g; }   // molten iron
+    else if (t == 6) {                                              // ore: stone matrix with metal nuggets
+      vec3 v = voro(c, 40.0);
+      float nug = step(0.45, v.z) * (1.0 - smoothstep(0.3, 0.5, v.x)), n = fbm(c, 30.0);
+      h = 0.35 + n * 0.3 + nug * (0.35 + 0.35 * sqrt(max(0.0, 1.0 - v.x / 0.5))) - fracture(c, 8.0, 0.02) * 0.3;
+      m1 = clamp(n + (grain - 0.5) * 0.3, 0.0, 1.0); m2 = nug;
+    } else if (t == 7) {                                            // wood grain (crates, chests)
+      float fib = vn(c / TS * vec2(4.0, 120.0), vec2(4.0, 120.0)) * 0.6 + vn(c / TS * vec2(10.0, 260.0), vec2(10.0, 260.0)) * 0.4;
+      h = 0.4 + fib * 0.4; m1 = fib;
+    } else if (t == 8) { h = fbm(c, 15.0) * 0.5 + 0.25; g = fbm(c, 13.0); m1 = g; }  // inner core
+    else if (t == 9) {                                              // bedrock: rough, dark, fractured
+      float frac = fracture(c, 10.0, 0.04), n = fbm(c, 40.0);
+      h = n * 0.8 - frac * 0.4 + 0.1; m1 = n; m2 = step(0.9, grain) * 0.6;
+    }
+    outColor = vec4(clamp(h, 0.0, 1.0), g, clamp(m1, 0.0, 1.0), clamp(m2, 0.0, 1.0));
   }`;
 
 // Balls: one quad per ball, drawn as a lit sphere with a soft shadow and a warm
@@ -386,8 +445,8 @@ export class View {
     this.detail = { value: 1 };
 
     // bake the surface detail atlas once
-    const detailRT = new THREE.WebGLRenderTarget(1024, 768, {
-      minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, generateMipmaps: false,
+    const detailRT = new THREE.WebGLRenderTarget(2048, 1536, {
+      minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: true,
     });
     const bakeScene = new THREE.Scene();
     const bakeQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
@@ -413,7 +472,9 @@ export class View {
     this.chunkTex = []; this.chunkMesh = []; this.wearTex = [];
     for (let ci = 0; ci < CX * CY; ci++) {
       this.chunkTex.push(byteTex(new Uint8Array(CS * CS), CS, CS));
-      this.wearTex.push(byteTex(new Uint8Array(BPC * BPC), BPC, BPC));
+      const wt = new THREE.DataTexture(new Uint8Array(BPC * BPC * 2), BPC, BPC, THREE.RGFormat, THREE.UnsignedByteType);
+      wt.magFilter = wt.minFilter = THREE.NearestFilter; wt.generateMipmaps = false; wt.unpackAlignment = 1; wt.needsUpdate = true;
+      this.wearTex.push(wt);
     }
     for (let ci = 0; ci < CX * CY; ci++) {
       const cx = ci % CX, cy = (ci / CX) | 0;
@@ -564,6 +625,22 @@ export class View {
     };
   }
 
+  /** A few grains falling from the bottom of a cracked block. */
+  crumble(ci, bi) {
+    const x0 = (ci % CX) * CS + (bi & 15) * 16, y0 = ((ci / CX) | 0) * CS + (bi >> 4) * 16;
+    const id = this.game.field.get(x0, y0);
+    if (!id) return;
+    const c = this.rawColors[id];
+    for (let n = 0; n < 2; n++) {
+      const k = this.dNext; this.dNext = (k + 1) % this.debrisMax;
+      this.dPos[k * 3] = x0 + 2 + Math.random() * 12; this.dPos[k * 3 + 1] = -(y0 + 15);
+      this.dVel[k * 2] = (Math.random() - 0.5) * 20; this.dVel[k * 2 + 1] = -Math.random() * 30;
+      this.dLife[k] = 0.5 + Math.random() * 0.6;
+      const sh = 0.6 + Math.random() * 0.4;
+      this.dCol[k * 3] = c[0] * sh; this.dCol[k * 3 + 1] = c[1] * sh; this.dCol[k * 3 + 2] = c[2] * sh;
+    }
+  }
+
   /** A ring of flashes and chunky sparks in one colour (chests, crystals). */
   burst(x, y, c, n) {
     this.spawnFx(this.flashState, x, y, c[0], c[1], c[2], 10, 90, 1.0, 0.45);
@@ -672,11 +749,37 @@ export class View {
       const tex = this.chunkTex[ci];
       tex.image.data = f.mat[ci];
       tex.needsUpdate = true;
-      const wt = this.wearTex[ci];
-      wt.image.data = f.wear[ci];
-      wt.needsUpdate = true;
       this.chunkMesh[ci].visible = true;
       uploads++;
+    }
+    // hit flashes fade out over about a third of a second
+    const fade = Math.ceil(dt * 255 * 3), fl = f.flashList;
+    for (let i = fl.length - 1; i >= 0; i--) {
+      const ci = (fl[i] / 256) | 0, bi = fl[i] & 255, a = f.flash[ci];
+      a[bi] = Math.max(0, a[bi] - fade);
+      f.markWear(ci);
+      if (a[bi] === 0) { fl[i] = fl[fl.length - 1]; fl.pop(); }
+      else if (Math.random() < 0.02 * this.particles && f.wear[ci][bi] > 120) this.crumble(ci, bi);
+    }
+    // crack and flash textures (16×16 per chunk: cheap)
+    while (f.wearList.length) {
+      const ci = f.wearList.pop();
+      f.wearFlag[ci] = 0;
+      if (!f.wear[ci]) continue;
+      const wt = this.wearTex[ci], d = wt.image.data, w = f.wear[ci], a = f.flash[ci];
+      for (let k = 0; k < BPC * BPC; k++) { d[k * 2] = w[k]; d[k * 2 + 1] = a[k]; }
+      wt.needsUpdate = true;
+    }
+    // badly cracked blocks shed a little grit now and then
+    this.gritT = (this.gritT || 0) + dt;
+    if (this.gritT > 0.12 && this.particles) {
+      this.gritT = 0;
+      for (let n = 0; n < 6; n++) {
+        const ci = (Math.random() * CX * CY) | 0, w = f.wear[ci];
+        if (!w || !this.chunkMesh[ci].visible) continue;
+        const bi = (Math.random() * 256) | 0;
+        if (w[bi] > 150) this.crumble(ci, bi);
+      }
     }
 
     // balls
@@ -701,6 +804,14 @@ export class View {
       const id = f.get(Math.floor(x), Math.floor(y + 3)) || f.get(Math.floor(x), Math.floor(y + 5));
       const c = this.rawColors[id] || this.rawColors[2];
       if (Math.random() < 0.5) this.spawnFx(this.dustState, x + (Math.random() - 0.5) * 4, y, Math.min(1, c[0] * 1.15), Math.min(1, c[1] * 1.15), Math.min(1, c[2] * 1.15), 4, 14 + 10 * st, 0.45, 0.5 + Math.random() * 0.3, 18);
+      if (st > 0.15) {                                       // a chip of rock flies off
+        const k = this.dNext; this.dNext = (k + 1) % this.debrisMax;
+        this.dPos[k * 3] = x + (Math.random() - 0.5) * 6; this.dPos[k * 3 + 1] = -(y + 3);
+        this.dVel[k * 2] = (Math.random() - 0.5) * 220; this.dVel[k * 2 + 1] = 90 + Math.random() * 150 * st;
+        this.dLife[k] = 0.35 + Math.random() * 0.3;
+        const sh = 0.55 + Math.random() * 0.4;
+        this.dCol[k * 3] = c[0] * sh; this.dCol[k * 3 + 1] = c[1] * sh; this.dCol[k * 3 + 2] = c[2] * sh;
+      }
     }
     b.hitN = 0;
     // explosions: big flash, a ring of dust, shake

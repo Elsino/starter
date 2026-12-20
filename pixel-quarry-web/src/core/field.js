@@ -19,6 +19,10 @@ export class Field {
     this.ready = new Uint8Array(CX * CY);
     this.dirtyFlag = new Uint8Array(CX * CY);
     this.dirtyList = [];
+    this.flash = new Array(CX * CY).fill(null); // hit flash per block 0..255 (fades in the renderer, not saved)
+    this.wearFlag = new Uint8Array(CX * CY);    // chunks whose cracks or flashes changed (small upload)
+    this.wearList = [];
+    this.flashList = [];                         // blocks flashing right now: chunk * 256 + block
     // Broken-block events for this frame (center x, center y, material), read by effects and sound.
     this.events = new Int32Array(MAX_EVENTS * 3);
     this.eventCount = 0;
@@ -31,8 +35,14 @@ export class Field {
     this.mat[ci] = mat;
     this.hp[ci] = hp;
     this.wear[ci] = wear;
+    this.flash[ci] = new Uint8Array(BPC * BPC);
     this.ready[ci] = 1;
     this.markDirty(ci);
+    this.markWear(ci);
+  }
+
+  markWear(ci) {
+    if (!this.wearFlag[ci]) { this.wearFlag[ci] = 1; this.wearList.push(ci); }
   }
 
   markDirty(ci) {
@@ -63,15 +73,19 @@ export class Field {
     const h = this.hp[ci], wr = this.wear[ci];
     const left = h[bi] - dmg;
     this.touched[ci] = 1;
-    this.markDirty(ci);
+    this.markWear(ci);
     if (left > 0) {
       h[bi] = left;
       const w = 255 - Math.floor((255 * left) / blockHp(id, y0 + BLOCK / 2));
       if (w > wr[bi]) wr[bi] = w;
+      const fl = this.flash[ci];
+      if (fl[bi] === 0) this.flashList.push(ci * 256 + bi);
+      fl[bi] = 255;
       return 0;
     }
     // break the whole block
-    h[bi] = 0; wr[bi] = 0;
+    this.markDirty(ci);
+    h[bi] = 0; wr[bi] = 0; this.flash[ci][bi] = 0;
     const yEnd = Math.min(BLOCK, H - y0);
     for (let y = 0; y < yEnd; y++) m.fill(AIR, ((ly + y) << SHIFT) | lx, (((ly + y) << SHIFT) | lx) + BLOCK);
     this.mined++;

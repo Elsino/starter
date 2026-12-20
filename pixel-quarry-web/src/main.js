@@ -170,6 +170,7 @@ async function start(hotData = {}) {
     if (e.code === 'Minus' || e.code === 'NumpadSubtract') view.setZoom(view.zoom / 1.25);
     if (e.code === 'KeyF') { view.zoom = view.fitWidth(); view.clampCamera(); }
     if (e.code === 'KeyM') toggleMute();
+    if (e.code === 'KeyH' && started && overlay.hidden && !settingsUI?.isOpen && help.hidden) setZen(!document.body.classList.contains('zen'));
     const wk = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
     if (wk >= 0) selectWeapon(['ball', 'bomb', 'drill', 'laser'][wk]);
     if (e.code === 'Escape' && started) { if (!help.hidden) closeHelp(); else if (overlay.hidden) openMenu(); else resume(); }
@@ -201,7 +202,7 @@ async function start(hotData = {}) {
     const size = Math.round(Math.min(300, Math.max(160, Math.min(view.w, view.h) * 0.34)));
     const zoom = Math.min(16, Math.max(5, view.zoom * 4));
     const barBottom = document.getElementById('bar').getBoundingClientRect().bottom - canvas.getBoundingClientRect().top + 6;
-    const sx = Math.min(view.w - size / 2, Math.max(size / 2 + 80, p.x));
+    const sx = Math.min(view.w - size / 2, Math.max(size / 2 + 8, p.x));
     const sy = Math.min(view.h - size / 2, Math.max(size / 2 + barBottom, p.y));
     view.lens = { sx, sy, size, zoom, px: p.x, py: p.y }; // the frame may move; it always magnifies the pointer
     lensEl.hidden = false;
@@ -212,6 +213,19 @@ async function start(hotData = {}) {
 
   const panel = document.getElementById('panel');
   document.getElementById('shopToggle').addEventListener('click', () => panel.classList.toggle('open'));
+
+  // ── hiding the interface: one small button brings it all back ──────────
+  const showUi = document.getElementById('showUi'), hideUi = document.getElementById('hideUi');
+  const setZen = (on, focus) => {
+    document.body.classList.toggle('zen', on);
+    showUi.hidden = !on;
+    try { localStorage.setItem('pq-ui-hidden', on ? '1' : ''); } catch {}
+    if (on) lensOn && toggleLens();
+    if (focus) (on ? showUi : hideUi).focus();
+  };
+  hideUi.addEventListener('click', () => { setZen(true, true); clickSound(); });
+  showUi.addEventListener('click', () => { setZen(false, true); clickSound(); });
+  try { if (localStorage.getItem('pq-ui-hidden')) setZen(true); } catch {}
 
   // ── reaching the center of the Earth ───────────────────────────────────
   let winShown = !!(save && save.wonAt); // already seen in an earlier session

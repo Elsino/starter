@@ -10,11 +10,11 @@ export const BEDROCK = 254;
 // hardness: ball energy used per hit
 const defs = [
   // id,      name,               hp,  value, hardness, color
-  [GRASS,   'Grass',              1,   0.4,  1,  0x6f9a3c],
-  [TOPSOIL, 'Topsoil',            1,   0.4,  1,  0x7a5233],
-  [CLAY,    'Clay',               3,   1,    1,  0xa4623b],
-  [STONE,   'Upper mantle rock',  8,   2.5,  2,  0x7d8088],
-  [DEEP,    'Lower mantle rock',  24,  6,    3,  0x4b4f60],
+  [GRASS,   'Grass',              1,   0.4,  1,  0x4c7a24],
+  [TOPSOIL, 'Topsoil',            1,   0.4,  1,  0x5f422a],
+  [CLAY,    'Clay',               3,   1,    1,  0xa05a34],
+  [STONE,   'Upper mantle rock',  8,   2.5,  2,  0x86878b],
+  [DEEP,    'Lower mantle rock',  24,  6,    3,  0x343c3c],
   [MAGMA,   'Molten iron',        50,  15,   4,  0x8c3a1c],
   [COPPER,  'Copper ore',         4,   8,    1,  0xd9813f],
   [SILVER,  'Silver ore',         12,  25,   2,  0xd4dbe6],
