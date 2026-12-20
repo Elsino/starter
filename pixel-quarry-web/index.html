@@ -97,6 +97,9 @@ h1,h2,.num,button{font-family:"Lilita One",Nunito,system-ui,sans-serif;font-weig
 #toast{position:absolute;left:50%;top:68px;transform:translateX(-50%);background:rgba(15,19,31,.94);border:2px solid var(--gold);border-radius:14px;padding:10px 18px;text-align:center;pointer-events:none;max-width:calc(100% - 24px)}
 #toast b{display:block;font:24px "Lilita One",sans-serif;color:var(--gold);font-weight:400}
 #toast span{color:var(--mute);font-weight:700;font-size:14px}
+#cannonBtn[hidden]{display:none!important}
+#cannonBtn[aria-pressed=true]{border-color:#7fdcff!important;color:#bfeeff;background:rgba(95,200,255,.16)!important}
+body.placing #stage canvas{cursor:copy}
 #lensBtn[aria-pressed=true]{border-color:var(--gold)!important;color:var(--gold);background:rgba(245,185,58,.14)!important}
 .short{display:none}
 #win{position:fixed;inset:0;z-index:11;display:grid;place-items:center;background:radial-gradient(circle at 50% 45%,rgba(255,207,74,.35),rgba(40,16,6,.94) 60%);padding:16px}
@@ -131,12 +134,17 @@ body.zen #stage{border:0}
 body.stack-weapons #weapons{bottom:74px}
 
 /* boss gate health */
-#gateBar{position:absolute;left:50%;top:66px;transform:translateX(-50%);width:min(420px,calc(100% - 80px));padding:8px 14px 9px;border-radius:14px;background:linear-gradient(180deg,rgba(24,28,44,.82),rgba(12,14,22,.82));border:1px solid rgba(160,200,255,.28);box-shadow:0 8px 24px rgba(0,0,0,.4);pointer-events:none;text-align:center;backdrop-filter:blur(6px)}
+#gateBar{position:absolute;left:50%;top:66px;transform:translateX(-50%);width:min(420px,calc(100% - 80px));padding:8px 14px 9px;border-radius:14px;background:linear-gradient(180deg,rgba(24,28,44,.93),rgba(12,14,22,.93));border:1px solid rgba(160,200,255,.28);box-shadow:0 8px 24px rgba(0,0,0,.4);pointer-events:none;text-align:center}
 #gateBar[hidden]{display:none}
 #gateBar b{font:20px "Lilita One",sans-serif;font-weight:400;color:#bfe0ff;letter-spacing:.02em}
 #gateBar small{display:block;font:700 12px Nunito,sans-serif;color:#9fb0c4;margin-top:3px}
 .gmeter{height:10px;border-radius:6px;background:#141826;margin-top:5px;overflow:hidden;box-shadow:inset 0 1px 2px rgba(0,0,0,.6)}
 .gmeter i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#ff5a3c,#ffb347 45%,#7fe3ff);transition:width .15s}
+#gateBar.floor{padding:6px 14px 7px;border-color:rgba(120,230,220,.3)}
+#gateBar.floor b{font-size:17px;color:#9ff0e4}
+#gateBar.floor .gmeter i{background:linear-gradient(90deg,#3a6cff,#5fd8ff 60%,#9fffe0)}
+#gateBar.bump{animation:gbump .35s ease-out}
+@keyframes gbump{0%{box-shadow:0 0 0 0 rgba(140,220,255,.7),0 8px 24px rgba(0,0,0,.4)}100%{box-shadow:0 0 0 10px rgba(140,220,255,0),0 8px 24px rgba(0,0,0,.4)}}
 body.zen #gateBar{display:none!important}
 /* goals */
 #goals{display:grid;gap:6px;margin-bottom:12px}
@@ -424,6 +432,7 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
   <div id="tools" role="toolbar" aria-label="Game tools">
     <button id="shopToggle" type="button" title="Upgrades"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6m-6 6 6-6 6 6"/></svg><span>Upgrades</span></button>
     <button id="dropAll" class="wide" type="button" title="Drop every ball you have room for"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="8" r="2.6"/><circle cx="17" cy="8" r="2.6"/><circle cx="12" cy="15" r="2.6"/><path d="M12 20.5v1"/></svg><span class="full">Drop all</span><span class="short">All</span></button>
+    <button id="cannonBtn" class="wide" type="button" aria-pressed="false" hidden title="Place cannons (C): tap where one should go, tap it again to remove it"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="7" rx="2.5"/><path d="M10 11v6.5h4V11M12 20.5v1"/></svg><span id="cannonN">0/1</span></button>
     <i class="sep" aria-hidden="true"></i>
     <button id="zoomOut" class="ico" type="button" aria-label="Zoom out" title="Zoom out (−)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M8 10.5h5"/></svg></button>
     <button id="zoomIn" class="ico" type="button" aria-label="Zoom in" title="Zoom in (+)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M8 10.5h5M10.5 8v5"/></svg></button>
@@ -580,11 +589,12 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
     <header class="sheet-head"><h2 id="helpTitle">How to play</h2><button id="helpClose" class="x" type="button" aria-label="Close">×</button></header>
     <div class="sheet-body help">
       <p><b>1. Drop balls.</b> Click or tap the ground. Hold to keep dropping, or press <b>Drop all</b>. Each ball costs 2 coins; when you are broke you still get a free ball every few seconds.</p>
-      <p><b>2. Dig.</b> The ground is made of blocks. The top rows break in one hit; deeper blocks take more hits and pay more. Every hit cracks a block a bit more until it bursts. Copper, silver, gold and diamond pay much more. Red striped TNT blows a crater.</p>
-      <p><b>3. Look for treasure.</b> Gold-banded <b>chests</b> are full of coins. Glowing violet <b>power crystals</b> start a frenzy: double damage for a while. Break many blocks quickly for a <b>combo</b> bonus.</p>
-      <p><b>4. Weapons.</b> Pick a weapon on the weapon bar (or keys 1–7). <b>Bombs</b> blow up on contact, <b>splitters</b> burst into a spray of balls on hard rock, <b>drills</b> grind straight down, the <b>laser</b> burns a column from the sky, <b>magnets</b> fly to ore and make it pay more, and the <b>earthquake</b> cracks every block on screen. Unlock them in the Upgrades panel; each has its own upgrades and a choice of two paths.</p>
-      <p><b>5. Upgrade.</b> Damage makes every weapon stronger. <b>Auto-miners</b> are little robots that dig by themselves, even while you are away.</p>
-      <p><b>Watch out below.</b> Sand and gravel slide when you dig under them, flooded caves pour out, and lava pockets glow deeper down. Bats and ember wisps fly in open caves: hit one with a ball for a bonus. Pale fossil blocks hold relics for your museum. An armoured <b>gate</b> blocks the way into each deeper layer: everything you throw at it wears down its health bar.</p>
+      <p><b>2. Dig.</b> The ground is made of blocks. The top rows break in one hit; deeper blocks take more hits and pay more. A ball that has fallen a long way hits harder, so drops from high up count. Copper, silver, gold and diamond pay much more. Red striped TNT blows a crater.</p>
+      <p><b>3. Clear each floor.</b> The ground is split into floors by sealed layers of black glass that nothing can break. Dig out most of a floor, from wall to wall, and its seal shatters to open the next one. The bar at the top shows how much of the floor is dug out.</p>
+      <p><b>Treasure.</b> Gold-banded <b>chests</b> are full of coins. Glowing violet <b>power crystals</b> start a frenzy: double damage for a while. Break many blocks quickly for a <b>combo</b> bonus.</p>
+      <p><b>4. Weapons.</b> Pick a weapon on the weapon bar (or keys 1–7). <b>Drills</b> grind straight down and slam in hard after a long fall, <b>splitters</b> burst into a spray of balls on hard rock, <b>bombs</b> blow up on contact (harder the faster they land), the <b>laser</b> burns a column from the sky, <b>magnets</b> fly to ore and make it pay more, and the <b>earthquake</b> cracks every block on screen. Unlock them in the Upgrades panel; each has its own upgrades and a choice of two paths.</p>
+      <p><b>5. Upgrade.</b> Damage makes every weapon stronger. <b>Cannons</b> are launchers you place anywhere (button or <b>C</b>, then tap): each one fires the weapon you had selected straight down, by itself. <b>Auto-miners</b> are little robots that dig by themselves, even while you are away.</p>
+      <p><b>Watch out below.</b> Sand and gravel slide when you dig under them, flooded caves pour out, and lava pockets glow deeper down. Bats and ember wisps fly in open caves: hit one with a ball for a bonus. Pale fossil blocks hold relics for your museum. An armoured <b>gate</b> blocks the way into each deeper layer: once the floor above it is cleared, everything you throw at it wears down its health bar.</p>
       <p><b>Goals and the journal.</b> Three small goals pay bonuses as you dig; achievements add 1% to all coins for good. Reach the center to earn core shards and start a new, tougher world with permanent perks. Try the <b>daily challenge</b> for a ten-minute dig with a twist.</p>
       <p><b>6. Go deep.</b> The ruler on the left shows the real depth in km. Each layer of the Earth hides its own glowing cave, and your balls light it up as they fly through. Reach the center, 6,371 km down, to win.</p>
       <p><b>Look closer:</b> zoom with the wheel or two fingers, and use the magnifier to see cracks up close. The eye button (or <b>H</b>) hides the whole interface; tap the small eye in the corner to bring it back.</p>

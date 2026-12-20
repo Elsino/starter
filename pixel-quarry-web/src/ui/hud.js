@@ -1,7 +1,7 @@
 // HTML interface over the canvas: top bar, upgrade shop, minimap.
 import { W, H, CX, DROP_COST, BW, BH } from '../config.js';
 import { UPGRADES, GROUPS, WEAPONS } from '../core/economy.js';
-import { COLOR, LAYERS, layerAt, AIR, kmAt, EARTH_KM, CENTER_Y, GATES } from '../core/materials.js';
+import { COLOR, LAYERS, layerAt, AIR, kmAt, EARTH_KM, CENTER_Y, GATES, FLOORS, FLOOR_QUOTA } from '../core/materials.js';
 import { fmt, fmtWhole, fmtKm } from './format.js';
 
 const $ = (id) => document.getElementById(id);
@@ -47,6 +47,10 @@ const ICONS = {
   miners: '<rect x="5" y="5" width="14" height="10" rx="3"/><circle cx="15" cy="10" r="1.6"/><path d="M9 15l3 6 3-6"/>',
   minerPower: '<rect x="5" y="3" width="14" height="9" rx="3"/><path d="M8 12l4 9 4-9M10 16h4"/>',
   minerSpeed: '<rect x="7" y="5" width="12" height="9" rx="3"/><path d="M2 7h3M1 10h4M2 13h3M10 14l3 6 3-6"/>',
+  cannon: '<rect x="5" y="4" width="14" height="7" rx="2.5"/><path d="M10 11v6.5h4V11M12 20.5v1"/>',
+  cannons: '<rect x="2" y="5" width="9" height="5" rx="2"/><rect x="13" y="5" width="9" height="5" rx="2"/><path d="M5.5 10v5h2v-5M16.5 10v5h2v-5"/>',
+  cannonRate: '<rect x="5" y="3" width="14" height="6" rx="2.5"/><path d="M10 9v5h4V9M8 18h8M9 21h6"/>',
+  cannonKick: '<rect x="5" y="3" width="14" height="6" rx="2.5"/><path d="M10 9v4h4V9M12 15v7M9 19l3 3 3-3"/>',
   spec: '<path d="M12 21v-7M12 14 6 8m6 6 6-6"/><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/>',
 };
 // weapon bar icons (also used in help)
@@ -63,7 +67,7 @@ export class Hud {
     this.el = {
       coins: $('coins'), mined: $('mined'), minedPct: $('minedPct'), depthBar: $('depthBar'), toCenter: $('toCenter'),
       depth: $('depth'), layer: $('layer'), balls: $('balls'), toast: $('toast'),
-      coinWait: $('coinWait'), freeIn: $('freeIn'), ballChip: $('ballChip'), ballsFull: $('ballsFull'),
+      coinWait: $('coinWait'), freeIn: $('freeIn'), ballChip: $('ballChip'), ballsFull: $('ballsFull'), cannonBtn: $('cannonBtn'), cannonN: $('cannonN'),
       frenzyChip: $('frenzyChip'), frenzy: $('frenzy'), frenzyFx: $('frenzyFx'), comboChip: $('comboChip'), combo: $('combo'),
     };
     // shop: one section per weapon, buttons rendered once and updated in place
@@ -157,17 +161,33 @@ export class Hud {
     });
   }
 
-  /** A health bar for a boss gate on screen. */
+  /** A health bar for an open boss gate on screen, or the progress of the sealed floor being dug. */
   drawGate() {
-    const v = this.view, g = this.game, hh = v.h / 2 / v.zoom;
+    const v = this.view, g = this.game, hh = v.h / 2 / v.zoom, f = g.field;
     let gi = -1;
-    GATES.forEach((x, i) => { const y = x.row * 16; if (g.gates[i].hp > 0 && y > v.camY - hh - 40 && y < v.camY + hh + 40) gi = i; });
-    this.gateEl.hidden = gi < 0;
-    if (gi < 0) return;
-    const gt = g.gates[gi], k = gt.hp / gt.max;
-    this.gateName.textContent = GATES[gi].name;
-    this.gateHp.style.width = (100 * k).toFixed(2) + '%';
-    this.gateTxt.textContent = `${fmt(gt.hp)} / ${fmt(gt.max)} · hit it with anything`;
+    GATES.forEach((x, i) => { const y = x.row * 16; if (f.gateOpen[i] && g.gates[i].hp > 0 && y > v.camY - hh - 40 && y < v.camY + hh + 40) gi = i; });
+    let key, name, width, txt, cls = '';
+    if (gi >= 0) {
+      const gt = g.gates[gi], k = gt.hp / gt.max;
+      key = 'g' + gi + ':' + Math.round(k * 400);
+      name = GATES[gi].name; width = 100 * k; txt = `${fmt(gt.hp)} / ${fmt(gt.max)} · hit it with anything`;
+    } else if (g.floor < FLOORS.length) {
+      const [top, bot] = g.bandRows(g.floor), y0 = top * 16, y1 = (bot + 2) * 16;
+      if (y1 < v.camY - hh - 40 || y0 > v.camY + hh + 40) { show(this.gateEl, false); return; }
+      const fl = FLOORS[g.floor], k = Math.min(1, g.floorPct / FLOOR_QUOTA);
+      key = 'f' + g.floor + ':' + Math.round(k * 400);
+      name = fl.gate >= 0 ? `${GATES[fl.gate].name} · locked` : `Floor ${g.floor + 1} · sealed`;
+      width = 100 * k; cls = 'floor';
+      txt = `${Math.round(g.floorPct * 100)}% of ${Math.round(FLOOR_QUOTA * 100)}% dug out · clear it wall to wall to ${fl.gate >= 0 ? 'unlock the gate' : 'break the seal'}`;
+    } else { show(this.gateEl, false); return; }
+    show(this.gateEl, true);
+    if (f.sealBumps) { f.sealBumps = 0; this.gateEl.classList.remove('bump'); void this.gateEl.offsetWidth; this.gateEl.classList.add('bump'); }
+    if (key === this.gateKey) return;
+    this.gateKey = key;
+    this.gateEl.className = cls;
+    this.gateName.textContent = name;
+    this.gateHp.style.width = width.toFixed(2) + '%';
+    this.gateTxt.textContent = txt;
   }
 
   /** Redraws a band of minimap rows each frame (the whole map every ~0.4 s). */
@@ -331,6 +351,9 @@ export class Hud {
     const broke = eco.coins < DROP_COST;      // out of coins: a small timer to the next free ball
     show(this.el.coinWait, broke);
     if (broke) put(this.el.freeIn, g.freeIn > 0 ? g.freeIn.toFixed(1) + ' s' : 'free');
+    // cannons: the place button and how many are out
+    show(this.el.cannonBtn, eco.cannons > 0);
+    if (eco.cannons > 0) put(this.el.cannonN, `${g.cannons.length}/${eco.cannons}`);
     // weapons: the ones you own, plus the next one to unlock
     let teaser = false;
     for (const w of WEAPONS) {

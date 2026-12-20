@@ -6,14 +6,15 @@ import { Generator } from './generator.js';
 import { Balls, BALL, BOMB, DRILL, BOMBLET, MAGNET, SPLIT } from './balls.js';
 import { Economy, WEAPONS } from './economy.js';
 import {
-  AIR, BEDROCK, CHEST, CRYSTAL, FOSSIL, GATES, STONE, DEEP, MAGMA, SOLID, LAVA, isOre, isFluid, blockHp, depthValue, kmAt, layerAt,
+  AIR, BEDROCK, CHEST, CRYSTAL, FOSSIL, GATES, GATE, SEAL, FLOORS, FLOOR_QUOTA, gateAtRow, STONE, DEEP, MAGMA, SOLID, LAVA, isOre, isFluid, blockHp, depthValue, kmAt, layerAt,
 } from './materials.js';
 import { RELICS, relicLayer } from './progress.js';
 
 const COMBO_STEPS = [50, 100, 250, 500, 1000, 2500, 5000, 10000];
 const LASER_RATE = 12; // burns per second
 const GATE_MAT = [STONE, DEEP, MAGMA];
-const QUAKE_MAX = 1400; // the quake reaches at most this far (px) across the screen
+const QUAKE_MAX = 1400;
+export const CANNON_WEAPONS = ['ball', 'drill', 'split', 'bomb', 'magnet']; // the quake reaches at most this far (px) across the screen
 
 export class Game {
   /** opts: mods (economy modifiers), limit (seconds, for a daily challenge), startCoins */
@@ -51,9 +52,102 @@ export class Game {
     this.stats = { ore: 0, oreKinds: {}, chests: 0, crystals: 0, relics: 0, critters: 0, gates: 0, bestCombo: 0, runCombo: 0, quakes: 0, flowed: 0, goals: 0, uses: {}, layers: {} };
     this.goals = [];
     for (let i = 0; i < 3; i++) this.addGoal();
+    // floors: each band of rock is sealed underneath until most of it has been dug out
+    this.surfRow = new Int16Array(BW);
+    for (let bx = 0; bx < BW; bx++) this.surfRow[bx] = Math.round(this.gen.column(bx * BLOCK)[0] / BLOCK);
+    this.floor = 0;        // index into FLOORS of the first floor still sealed (FLOORS.length: all open)
+    this.floorPct = 0;     // how much of the band above that floor is open, 0..1
+    this.floorT = 0;
+    this.cannons = [];     // launchers the player placed: { x, y, w (weapon), t (seconds to the next shot) }
   }
 
-  gateMax(i) { return [500, 450, 220][i] * blockHp(GATE_MAT[i], GATES[i].row * BLOCK); }
+  /** Places a cannon at (x, y) firing `weapon`, or removes the one already there.
+   *  On rock it climbs to the first open block above. Returns 'placed', 'removed', 'full', 'locked' or 'blocked'. */
+  toggleCannon(x, y, weapon = this.weapon) {
+    const near = this.cannons.findIndex((c) => Math.abs(c.x - x) < 22 && Math.abs(c.y - y) < 26);
+    if (near >= 0) { this.cannons.splice(near, 1); return 'removed'; }
+    const eco = this.eco;
+    if (!eco.cannons) return 'locked';
+    if (this.cannons.length >= eco.cannons) return 'full';
+    const bx = Math.max(1, Math.min(BW - 2, Math.floor(x / BLOCK)));
+    let by = Math.max(0, Math.floor(y / BLOCK));
+    while (by > 0 && SOLID[this.field.block(bx, by)]) by--;
+    if (SOLID[this.field.block(bx, by)]) return 'blocked';
+    if (!CANNON_WEAPONS.includes(weapon)) weapon = 'ball';
+    this.cannons.push({ x: (bx + 0.5) * BLOCK, y: (by + 0.5) * BLOCK, w: weapon, t: 0.3 });
+    return 'placed';
+  }
+
+  /** Cannons reload and fire straight down; a shot costs what the weapon costs. */
+  stepCannons(dt) {
+    const eco = this.eco, b = this.balls;
+    if (this.cannons.length > eco.cannons) this.cannons.length = eco.cannons;
+    for (const c of this.cannons) {
+      if ((c.t -= dt) > 0) continue;
+      c.t = eco.cannonEvery;
+      const w = eco.has(c.w) ? c.w : 'ball', cost = eco.costOf(w);
+      const n = w === 'ball' ? Math.min(eco.drops, 3) : 1;
+      for (let k = 0; k < n; k++) {
+        if (b.n >= eco.capacity || eco.coins < cost) break;
+        const kind = { ball: BALL, drill: DRILL, split: SPLIT, bomb: BOMB, magnet: MAGNET }[w];
+        if (!b.spawn(c.x + (n > 1 ? (k - (n - 1) / 2) * 6 : 0), c.y + 4, kind === DRILL ? 0 : (this.rand() - 0.5) * 30, eco.cannonKick, eco, kind)) break;
+        eco.coins -= cost; eco.spent += cost; eco.balls++;
+        c.fired = (c.fired || 0) + 1; c.flash = 0.15;
+      }
+    }
+  }
+
+  /** Rows [top, bottom) of the band of rock above floor k. */
+  bandRows(k) {
+    const top = k === 0 ? 0 : FLOORS[k - 1].row + (FLOORS[k - 1].gate >= 0 ? 2 : 1);
+    return [top, k < FLOORS.length ? FLOORS[k].row : BH];
+  }
+
+  /** Share (0..1) of band k that is dug out: air, caves and liquids count, rock not yet generated doesn't. */
+  bandOpen(k) {
+    const f = this.field, [top, bot] = this.bandRows(k);
+    let open = 0, all = 0;
+    for (let bx = 1; bx < BW - 1; bx++) {
+      for (let by = Math.max(top, k === 0 ? this.surfRow[bx] : 0); by < bot; by++) {
+        const id = f.block(bx, by);
+        all++;
+        if (id === AIR || isFluid(id)) open++;
+      }
+    }
+    return all ? open / all : 1;
+  }
+
+  /** Opens floor k: a seal breaks away, a gate can now be hit. */
+  openFloor(k, quiet = false) {
+    const fl = FLOORS[k], f = this.field, y = fl.row * BLOCK;
+    if (fl.gate >= 0) {
+      f.gateOpen[fl.gate] = true;
+      if (!quiet) this.notices.push({ type: 'gateOpen', x: W / 2, y, gate: fl.gate });
+    } else {
+      this.gen.openSeals.add(fl.row);
+      f.openSeal(fl.row);
+      if (!quiet) {
+        const v = Math.round(25 * this.eco.blockValue(STONE, y) * depthValue(y));
+        this.payBonus(v); this.stats.floors = (this.stats.floors || 0) + 1;
+        this.notices.push({ type: 'floor', x: W / 2, y, amount: v, floor: this.floorNumber(k) });
+      }
+    }
+  }
+
+  /** The number players see for floor k (floors are counted from the surface, gates included). */
+  floorNumber(k) { return k + 1; }
+
+  /** Checks the first sealed floor: opens it when its band is dug out far enough. */
+  checkFloor() {
+    while (this.floor < FLOORS.length) {
+      this.floorPct = this.bandOpen(this.floor);
+      if (this.floorPct < FLOOR_QUOTA) return;
+      this.openFloor(this.floor++);
+    }
+    this.floorPct = 1;
+  }
+
+  gateMax(i) { return [1100, 1600, 2000][i] * blockHp(GATE_MAT[i], GATES[i].row * BLOCK); }
 
   /** Generates chunks nearest to row `focusRow` until `budgetMs` is used. Returns chunks left. */
   generate(budgetMs, focusRow = 0, now = () => performance.now()) {
@@ -315,15 +409,16 @@ export class Game {
       // pick what to drill: mostly straight down, sometimes sideways to open a tunnel
       const by = Math.floor((r.y + 8) / BLOCK);
       let tx = bx, ty = by;
-      if (this.rand() < 0.22 || fd.block(bx, by) === BEDROCK) {
-        if (fd.block(bx + r.dir, by - 1) === BEDROCK || this.rand() < 0.15) r.dir = -r.dir;
+      const wall = (id, y) => id === BEDROCK || id === SEAL || (id === GATE && !fd.gateOpen[gateAtRow(y)]);
+      if (this.rand() < 0.22 || wall(fd.block(bx, by), by)) { // robots that reach a sealed floor dig sideways along it
+        if (wall(fd.block(bx + r.dir, by - 1), by - 1) || this.rand() < 0.15) r.dir = -r.dir;
         tx = bx + r.dir; ty = by - 1;
         if (!SOLID[fd.block(tx, ty)]) { r.x = Math.max(24, Math.min(W - 24, (tx + 0.5) * BLOCK)); continue; }
       }
       const id = fd.block(tx, ty);
       const broke = fd.hitBlock(tx, ty, Math.max(1, Math.round(eco.damage * eco.minerPower * eco.mul)));
       if (broke) { earned += eco.blockValue(broke, ty * BLOCK + 8); if (tx !== bx) r.x = (tx + 0.5) * BLOCK; }
-      if (id === BEDROCK) r.dir = -r.dir;
+      if (wall(id, ty)) r.dir = -r.dir;
       r.spark = 0.12;
       // a robot that hasn't got anywhere for a long time goes back to the surface
       if (Math.abs(r.y - r.lastY) > 32) { r.lastY = r.y; r.stuck = 0; } else if ((r.stuck += 1 / eco.minerRate) > 40) r.y = -1e9;
@@ -387,6 +482,7 @@ export class Game {
       if (l.t <= 0) this.lasers.splice(i, 1);
     }
     this.stepBots(dt);
+    this.stepCannons(dt);
     this.stepCritters(dt);
     // falling sand and flowing liquids, 20 times a second
     this.settleAcc += dt;
@@ -458,6 +554,7 @@ export class Game {
     const d = eco.earned - this.bonus - this.lastEarned; this.lastEarned = eco.earned - this.bonus;
     this.income += (d / dt - this.income) * Math.min(1, dt / 30);
     if ((this.goalT = (this.goalT || 0) + dt) > 0.5) { this.goalT = 0; this.checkGoals(); }
+    if ((this.floorT += dt) > 0.5) { this.floorT = 0; this.checkFloor(); }
     if (this.notices.length > 60) this.notices.splice(0, this.notices.length - 60);
   }
 
@@ -469,7 +566,7 @@ export class Game {
     }
     return {
       version: 2, seed: this.seed, time: this.time, wonAt: this.wonAt, eco: this.eco.toJSON(), mined: f.mined, deepest: f.deepest, weapon: this.weapon,
-      gates: this.gates.map((g) => g.hp), stats: this.stats, goals: this.goals, income: this.income, bonus: this.bonus, active: [...f.active], chunks,
+      floor: this.floor, cannons: this.cannons.map((c) => ({ x: c.x, y: c.y, w: c.w })), gates: this.gates.map((g) => g.hp), stats: this.stats, goals: this.goals, income: this.income, bonus: this.bonus, active: [...f.active], chunks,
     };
   }
 
@@ -488,6 +585,15 @@ export class Game {
     if (save.stats) this.stats = { ...this.stats, ...save.stats };
     if (Array.isArray(save.goals) && save.goals.length) this.goals = save.goals.slice(0, 3);
     this.income = save.income || 0;
+    // floors opened before (an old save without floors opens every floor above its deepest point)
+    const upTo = typeof save.floor === 'number' ? save.floor : FLOORS.filter((fl) => fl.row * BLOCK < (save.deepest || 0)).length;
+    for (let k = 0; k < Math.min(upTo, FLOORS.length); k++) {
+      const fl = FLOORS[k];
+      if (fl.gate >= 0) this.field.gateOpen[fl.gate] = true;
+      else { this.gen.openSeals.add(fl.row); this.field.openSeal(fl.row, true); } // chunks generated before the restore
+    }
+    this.floor = Math.min(upTo, FLOORS.length);
+    if (Array.isArray(save.cannons)) this.cannons = save.cannons.slice(0, 8).map((c) => ({ x: +c.x || 0, y: +c.y || 0, w: CANNON_WEAPONS.includes(c.w) ? c.w : 'ball', t: 1 }));
     for (const c of save.chunks || []) {
       this.field.setChunk(c.ci, c.mat, c.hp, c.wear);
       this.field.touched[c.ci] = 1;

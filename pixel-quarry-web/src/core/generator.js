@@ -3,7 +3,7 @@ import { W, H, CS, CX, BLOCK, BSHIFT, BPC } from '../config.js';
 import { makeNoise2D } from './noise.js';
 import {
   AIR, GRASS, TOPSOIL, CLAY, STONE, DEEP, MAGMA, COPPER, SILVER, GOLD, DIAMOND, TNT, CHEST, CRYSTAL, CORE, BEDROCK, blockHp,
-  SAND, GRAVEL, WATER, LAVA, FOSSIL, GATE, GATES,
+  SAND, GRAVEL, WATER, LAVA, FOSSIL, GATE, GATES, SEAL, SEAL_ROWS,
 } from './materials.js';
 
 const LAYER_MATS = [TOPSOIL, CLAY, STONE, DEEP, MAGMA];
@@ -23,6 +23,8 @@ export class Generator {
     this.nSand = makeNoise2D(seed + 9);
     this.nWater = makeNoise2D(seed + 10);
     this.gateY = GATES.map((g) => g.row * BLOCK);
+    this.sealY = SEAL_ROWS.map((r) => r * BLOCK);
+    this.openSeals = new Set();     // seal rows (block rows) already opened: new chunks there come out as air
     this.col = new Float32Array(6); // scratch: surface + 4 boundaries + bedrock floor
   }
 
@@ -51,6 +53,7 @@ export class Generator {
     while (layer < 4 && y >= c[layer + 1]) layer++;
     // boss gates: armour right across the field, through rock and caves alike
     for (const gy of this.gateY) if (y >= gy && y < gy + 2 * BLOCK) return GATE;
+    for (const sy of this.sealY) if (y >= sy && y < sy + BLOCK) return this.openSeals.has(sy / BLOCK) ? AIR : SEAL; // sealed floors between the bands
     let id = y < surface + BLOCK ? GRASS : LAYER_MATS[layer];
     const depth01 = y / H;
     // loose sand near the top and gravel lower in the crust: they fall when you dig under them

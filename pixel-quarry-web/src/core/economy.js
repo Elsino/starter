@@ -5,9 +5,10 @@ import { DROP_COST } from '../config.js';
 // group: which weapon (or "extras") an upgrade belongs to; needs: an upgrade that must be bought first
 export const GROUPS = [
   { id: 'ball',   name: 'Balls',      desc: 'Bouncy diggers. Cheap, and the more the better.' },
-  { id: 'bomb',   name: 'Bombs',      desc: 'Explode on the first thing they touch.' },
+  { id: 'drill',  name: 'Drills',     desc: 'Fall straight down and grind through block after block. A long fall slams the bit in.' },
   { id: 'split',  name: 'Splitters',  desc: 'Burst into a spray of balls when they hit rock they cannot break.' },
-  { id: 'drill',  name: 'Drills',     desc: 'Fall straight down and grind through block after block.' },
+  { id: 'bomb',   name: 'Bombs',      desc: 'Explode on the first thing they touch. Harder the faster they fall.' },
+  { id: 'cannon', name: 'Cannons',    desc: 'Place launchers anywhere: they fire your weapons down by themselves.' },
   { id: 'laser',  name: 'Laser',      desc: 'A beam from the sky that burns down one column. Recharges by itself.' },
   { id: 'magnet', name: 'Magnets',    desc: 'Pulled toward the nearest ore. Ore they break pays extra.' },
   { id: 'quake',  name: 'Earthquake', desc: 'Shakes the whole screen and cracks every block you can see. Recharges.' },
@@ -30,24 +31,29 @@ export const UPGRADES = [
   sp('specHeavy',  'ball', 'Path: heavy balls', '+50% ball damage, a little less bounce', 2500, null, ['damage', 5], 'specBouncy'),
   sp('specBouncy', 'ball', 'Path: super bouncy', '+40% ball energy and +15% bounce', 2500, null, ['damage', 5], 'specHeavy'),
 
-  { id: 'bomb',       group: 'bomb', name: 'Unlock bombs', desc: (l) => l ? 'Unlocked' : 'Explode on contact', base: 350, growth: 1, max: 1 },
-  { id: 'bombRadius', group: 'bomb', name: 'Blast radius', desc: (l) => `${44 + 8 * l} px blast`,             base: 500,  growth: 1.8,  max: 10, needs: 'bomb' },
-  { id: 'bombPower',  group: 'bomb', name: 'Blast power',  desc: (l) => `${(3 + 1.5 * l).toFixed(1)}× damage`, base: 700,  growth: 1.85, max: 15, needs: 'bomb' },
-  { id: 'cluster',    group: 'bomb', name: 'Cluster bombs', desc: (l) => l ? `Splits into ${l} bomblet${l > 1 ? 's' : ''}` : 'No bomblets', base: 2500, growth: 2.3, max: 6, needs: 'bomb' },
-  sp('specBig',    'bomb', 'Path: big bang', 'Blasts 40% wider', 6000, 'bomb', ['bombRadius', 3], 'specCarpet'),
-  sp('specCarpet', 'bomb', 'Path: carpet bombing', '2 extra bomblets from every bomb', 6000, 'bomb', ['bombRadius', 3], 'specBig'),
+  { id: 'drill',       group: 'drill', name: 'Unlock drills', desc: (l) => l ? 'Unlocked' : 'Grind straight down', base: 400, growth: 1, max: 1 },
+  { id: 'drillPower',  group: 'drill', name: 'Drill bit',     desc: (l) => `${6 + 3 * l}× damage per turn`,    base: 500,  growth: 1.75, max: 15, needs: 'drill' },
+  { id: 'drillLength', group: 'drill', name: 'Drill fuel',    desc: (l) => `${40 + 25 * l} turns`,             base: 450,  growth: 1.7,  max: 15, needs: 'drill' },
+  { id: 'drillSpeed',  group: 'drill', name: 'Drill motor',   desc: (l) => `${14 + 4 * l} turns per second`,   base: 900,  growth: 1.9,  max: 8,  needs: 'drill' },
+  sp('specTwin', 'drill', 'Path: twin drills', 'Every drill comes with a second one beside it', 5000, 'drill', ['drillPower', 3], 'specDeep'),
+  sp('specDeep', 'drill', 'Path: deep-core bit', 'Twice the fuel', 5000, 'drill', ['drillPower', 3], 'specTwin'),
 
-  { id: 'split',      group: 'split', name: 'Unlock splitters', desc: (l) => l ? 'Unlocked' : 'Burst into balls on hard rock', base: 3000, growth: 1, max: 1 },
-  { id: 'splitCount', group: 'split', name: 'Burst size',  desc: (l) => `${3 + l} balls per burst`, base: 3500, growth: 1.9, max: 6, needs: 'split' },
+  { id: 'split',      group: 'split', name: 'Unlock splitters', desc: (l) => l ? 'Unlocked' : 'Burst into balls on hard rock', base: 2000, growth: 1, max: 1 },
+  { id: 'splitCount', group: 'split', name: 'Burst size',  desc: (l) => `${3 + l} balls per burst`, base: 2500, growth: 1.9, max: 6, needs: 'split' },
   sp('specShrapnel', 'split', 'Path: shrapnel', '2 more balls per burst', 9000, 'split', ['splitCount', 2], 'specChain'),
   sp('specChain',    'split', 'Path: chain split', 'The balls of a burst split once more', 9000, 'split', ['splitCount', 2], 'specShrapnel'),
 
-  { id: 'drill',       group: 'drill', name: 'Unlock drills', desc: (l) => l ? 'Unlocked' : 'Grind straight down', base: 1500, growth: 1, max: 1 },
-  { id: 'drillPower',  group: 'drill', name: 'Drill bit',     desc: (l) => `${2 + l}× damage per turn`,        base: 1800, growth: 1.8,  max: 15, needs: 'drill' },
-  { id: 'drillLength', group: 'drill', name: 'Drill fuel',    desc: (l) => `${25 + 20 * l} turns`,             base: 1600, growth: 1.75, max: 15, needs: 'drill' },
-  { id: 'drillSpeed',  group: 'drill', name: 'Drill motor',   desc: (l) => `${12 + 4 * l} turns per second`,   base: 3000, growth: 2.0,  max: 8,  needs: 'drill' },
-  sp('specTwin', 'drill', 'Path: twin drills', 'Every drill comes with a second one beside it', 12000, 'drill', ['drillPower', 3], 'specDeep'),
-  sp('specDeep', 'drill', 'Path: deep-core bit', 'Twice the fuel', 12000, 'drill', ['drillPower', 3], 'specTwin'),
+  { id: 'bomb',       group: 'bomb', name: 'Unlock bombs', desc: (l) => l ? 'Unlocked' : 'Explode on contact', base: 4000, growth: 1, max: 1 },
+  { id: 'bombRadius', group: 'bomb', name: 'Blast radius', desc: (l) => `${34 + 6 * l} px blast`,             base: 4500, growth: 1.85, max: 10, needs: 'bomb' },
+  { id: 'bombPower',  group: 'bomb', name: 'Blast power',  desc: (l) => `${2 + l}× damage`,                   base: 5000, growth: 1.85, max: 15, needs: 'bomb' },
+  { id: 'cluster',    group: 'bomb', name: 'Cluster bombs', desc: (l) => l ? `Splits into ${l} bomblet${l > 1 ? 's' : ''}` : 'No bomblets', base: 9000, growth: 2.3, max: 6, needs: 'bomb' },
+  sp('specBig',    'bomb', 'Path: big bang', 'Blasts 40% wider', 16000, 'bomb', ['bombRadius', 3], 'specCarpet'),
+  sp('specCarpet', 'bomb', 'Path: carpet bombing', '2 extra bomblets from every bomb', 16000, 'bomb', ['bombRadius', 3], 'specBig'),
+
+  { id: 'cannon',     group: 'cannon', name: 'Unlock cannons', desc: (l) => l ? 'Unlocked: place one with the cannon button' : 'Launchers you place that fire by themselves', base: 2500, growth: 1, max: 1 },
+  { id: 'cannons',    group: 'cannon', name: 'More cannons',   desc: (l) => `${1 + l} cannon${l ? 's' : ''} at once`, base: 3000, growth: 2.0, max: 7, needs: 'cannon' },
+  { id: 'cannonRate', group: 'cannon', name: 'Fast reload',    desc: (l) => `Fires every ${(2.5 * 0.86 ** l).toFixed(1)} s`, base: 2500, growth: 1.8, max: 12, needs: 'cannon' },
+  { id: 'cannonKick', group: 'cannon', name: 'Muzzle speed',   desc: (l) => `Shots leave at ${500 + 120 * l} px/s (faster hits harder)`, base: 3500, growth: 1.9, max: 7, needs: 'cannon' },
 
   { id: 'laser',       group: 'laser', name: 'Unlock laser',  desc: (l) => l ? 'Unlocked' : 'Burn down from the sky', base: 6000, growth: 1, max: 1 },
   { id: 'laserPower',  group: 'laser', name: 'Laser power',   desc: (l) => `${(1 + 0.6 * l).toFixed(1)}× damage`, base: 6000, growth: 1.75, max: 20, needs: 'laser' },
@@ -80,9 +86,9 @@ export const UPGRADES = [
 ];
 const BY_ID = Object.fromEntries(UPGRADES.map((u) => [u.id, u]));
 
-export const WEAPONS = ['ball', 'bomb', 'split', 'drill', 'laser', 'magnet', 'quake'];
+export const WEAPONS = ['ball', 'drill', 'split', 'bomb', 'laser', 'magnet', 'quake'];
 export const WEAPON_NAMES = { ball: 'Balls', bomb: 'Bombs', split: 'Splitters', drill: 'Drills', laser: 'The laser', magnet: 'Magnets', quake: 'The earthquake' };
-export const BOMB_COST = 12, DRILL_COST = 20, SPLIT_COST = 6, MAGNET_COST = 15;
+export const BOMB_COST = 25, DRILL_COST = 15, SPLIT_COST = 6, MAGNET_COST = 15;
 const COSTS = { ball: DROP_COST, bomb: BOMB_COST, split: SPLIT_COST, drill: DRILL_COST, magnet: MAGNET_COST };
 
 /** Modifiers from outside the run: perks bought with core shards, achievements, the world and the daily rule. */
@@ -137,16 +143,20 @@ export class Economy {
     this.crit = 0.03 * L.crit + M.crit;
     this.autoRate = 0.5 * L.auto;
     // bombs
-    this.bombRadius = (44 + 8 * L.bombRadius) * (L.specBig ? 1.4 : 1);
-    this.bombPower = 3 + 1.5 * L.bombPower;   // × damage
+    this.bombRadius = (34 + 6 * L.bombRadius) * (L.specBig ? 1.4 : 1);
+    this.bombPower = 2 + L.bombPower;         // × damage (× 0.6–1.6 for the speed it lands at)
     this.cluster = L.cluster + (L.specCarpet ? 2 : 0);
     // splitters
     this.splitCount = 3 + L.splitCount + (L.specShrapnel ? 2 : 0);
     this.splitChain = L.specChain ? 1 : 0;
     // drills
-    this.drillPower = 2 + L.drillPower;       // × damage
-    this.drillFuel = (25 + 20 * L.drillLength) * (L.specDeep ? 2 : 1);
-    this.drillRate = 12 + 4 * L.drillSpeed;
+    this.drillPower = 6 + 3 * L.drillPower;   // × damage
+    this.drillFuel = (40 + 25 * L.drillLength) * (L.specDeep ? 2 : 1);
+    this.drillRate = 14 + 4 * L.drillSpeed;
+    // cannons
+    this.cannons = L.cannon ? 1 + L.cannons : 0;
+    this.cannonEvery = 2.5 * 0.86 ** L.cannonRate;
+    this.cannonKick = 500 + 120 * L.cannonKick;
     this.twinDrill = !!L.specTwin;
     // laser
     this.laserPower = (1 + 0.6 * L.laserPower) * (L.specOver ? 1.6 : 1); // × damage, 12 burns per second

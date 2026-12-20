@@ -2,7 +2,7 @@
 // Every pixel of a block holds the same material; health and cracks are kept per block,
 // so a block cracks bit by bit and then breaks out whole.
 import { W, H, CS, SHIFT, MASK, CX, CY, BLOCK, BSHIFT, BPC, BW, BH } from '../config.js';
-import { AIR, BEDROCK, TNT, CORE, GATE, FALLS, SAND, blockHp, isFluid, gateAtRow } from './materials.js';
+import { AIR, BEDROCK, TNT, CORE, GATE, SEAL, FALLS, SAND, blockHp, isFluid, gateAtRow } from './materials.js';
 import { SPREAD } from './generator.js';
 
 const MAX_EVENTS = 6000;
@@ -33,6 +33,8 @@ export class Field {
     this.active = new Set();   // sand, gravel and liquid blocks that may move (block index by * BW + bx)
     this.gateHits = [];        // hits on gate armour this step: gate index, damage, …
     this.moved = 0;            // blocks that fell or flowed this frame (for sound)
+    this.gateOpen = [false, false, false]; // a boss gate only takes damage once the floor above it is cleared
+    this.sealBumps = 0;        // hits on sealed floors and locked gates (the interface points at the floor's progress)
   }
 
   /** Wakes up loose blocks around (bx, by): something under or beside them changed. */
@@ -139,6 +141,13 @@ export class Field {
     const id = m[(ly << SHIFT) | lx];
     if (id === AIR || id === BEDROCK || isFluid(id)) return 0;
     const bi = ((by & (BPC - 1)) << BPC_SHIFT) | (bx & (BPC - 1));
+    if (id === SEAL || (id === GATE && !this.gateOpen[gateAtRow(by)])) { // sealed: it only flashes
+      this.sealBumps++;
+      const fl = this.flash[ci];
+      if (fl[bi] === 0) this.flashList.push(ci * 256 + bi);
+      fl[bi] = Math.max(fl[bi], 120); this.markWear(ci);
+      return 0;
+    }
     if (id === GATE) { // gate armour: the hit goes to the gate's shared health pool
       this.gateHits.push(gateAtRow(by), dmg);
       const fl = this.flash[ci];
@@ -184,6 +193,13 @@ export class Field {
     if (id === CORE && y0 + BLOCK >= H && !this.coreReached) this.coreReached = { x: cx, y: cy }; // the center of the Earth
     this.wake(bx, by);
     return id;
+  }
+
+  /** Opens a sealed floor: every SEAL block of block row `row` breaks. */
+  openSeal(row, quiet = false) {
+    const mined = this.mined, ev = this.eventCount;
+    for (let bx = 0; bx < BW; bx++) if (this.block(bx, row) === SEAL) this.breakBlock(bx, row, SEAL);
+    if (quiet) { this.mined = mined; this.eventCount = ev; } // restoring a save: no rocks counted, no effects
   }
 
   /** Breaks every armour block of gate rows `row` and `row + 1`. */

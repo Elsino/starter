@@ -4,7 +4,8 @@
 // picture sit behind.
 import * as THREE from 'three';
 import { W, H, CS, CX, CY, BPC } from '../config.js';
-import { COLOR } from '../core/materials.js';
+import { COLOR, SOLID } from '../core/materials.js';
+import { CANNON_WEAPONS } from '../core/game.js';
 import { makeBackground, NL, NP } from './background.js';
 
 export const MAX_ZOOM = 10;
@@ -27,6 +28,7 @@ const FRAG = /* glsl */`
   precision highp float; precision highp int; precision highp usampler2D;
   uniform sampler2D map, mapL, mapR, mapU, mapD, mapUL, wearMap, palette, surf, detailMap;
   uniform vec2 origin; uniform float time, detail; uniform vec2 night;   // night: darkness 0..1, rain 0..1
+  uniform vec4 lights[8]; uniform vec3 lightCol[8];                      // flying balls light the rock: x, y, radius, strength
   in vec2 vWorld; out vec4 outColor;
 
   const float FW = ${W}.0, FH = ${H}.0;
@@ -43,16 +45,31 @@ const FRAG = /* glsl */`
     return v;
   }
   float hash(vec2 p) { return float(pcg(uvec2(ivec2(floor(p)) + 65536)).x) * (1.0 / 4294967295.0); }
-  // raw id (0..1) of a cell given in this chunk's local coordinates, reaching into neighbors
+  // raw id (0..1) of the block holding a pixel given in this chunk's local coordinates, reaching into neighbors.
+  // The material textures hold one texel per 16×16 block (every pixel of a block is the same rock).
   float rawId(ivec2 c) {
-    if (c.y < 0) {
-      if (c.x < 0) return texelFetch(mapUL, ivec2(c.x + 256, c.y + 256), 0).r;
-      return texelFetch(mapU, ivec2(min(c.x, 255), c.y + 256), 0).r;
+    ivec2 b = c >> 4;
+    if (b.y < 0) {
+      if (b.x < 0) return texelFetch(mapUL, b + 16, 0).r;
+      return texelFetch(mapU, ivec2(min(b.x, 15), b.y + 16), 0).r;
     }
-    if (c.y > 255) return texelFetch(mapD, ivec2(clamp(c.x, 0, 255), c.y - 256), 0).r;
-    if (c.x < 0) return texelFetch(mapL, ivec2(c.x + 256, c.y), 0).r;
-    if (c.x > 255) return texelFetch(mapR, ivec2(c.x - 256, c.y), 0).r;
-    return texelFetch(map, c, 0).r;
+    if (b.y > 15) return texelFetch(mapD, ivec2(clamp(b.x, 0, 15), b.y - 16), 0).r;
+    if (b.x < 0) return texelFetch(mapL, ivec2(b.x + 16, b.y), 0).r;
+    if (b.x > 15) return texelFetch(mapR, ivec2(b.x - 16, b.y), 0).r;
+    return texelFetch(map, b, 0).r;
+  }
+  // light from the flying balls near this point (n: surface normal, field y down)
+  vec3 ballLight(vec2 p, vec3 n) {
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 8; i++) {
+      vec4 l = lights[i];
+      if (l.w <= 0.0) break;
+      vec2 d = l.xy - p; float dist = length(d);
+      if (dist > l.z) continue;
+      float k = 1.0 - dist / l.z;
+      sum += lightCol[i] * l.w * k * k * max(dot(n, normalize(vec3(d, 22.0))), 0.0);
+    }
+    return sum;
   }
   bool liquid(float id) { return id > 14.5 && id < 16.5; }   // water and lava: no slab, no side wall
   float solid(ivec2 c) { float r = rawId(c); return r > 0.002 && !liquid(floor(r * 255.0 + 0.5)) ? 1.0 : 0.0; }
@@ -71,7 +88,7 @@ const FRAG = /* glsl */`
     if (id < 22.5) return 7;                       // TNT and treasure chests (wood)
     if (id < 23.5) return 6;                       // power crystal (facets)
     if (id < 24.5) return 3;                       // fossil in rock
-    if (id < 25.5) return 9;                       // gate armour (scratched metal)
+    if (id < 26.5) return 9;                       // gate armour (scratched metal), sealed floors
     if (id < 30.5) return 8;                       // inner core
     return 9;                                      // bedrock
   }
@@ -256,6 +273,18 @@ const FRAG = /* glsl */`
         rune = (1.0 - smoothstep(0.35, 0.9, abs(bl.y - 8.0))) * step(3.5, bl.x) * step(bl.x, 12.5) * (0.55 + 0.45 * sin(time * 2.4 + p.x * 0.03));
         c = mix(c, c * 0.3, 1.0 - smoothstep(0.9, 1.5, abs(bl.y - 8.0)));
         specK = 0.7; shin = 40.0;
+      } else if (id > 25.5 && id < 26.5) {                                                    // sealed floor: black glass with a glowing ward
+        c = mix(vec3(0.04, 0.035, 0.07), vec3(0.17, 0.14, 0.27), d0.b) * (0.8 + 0.4 * d0.r);
+        vec2 fq = abs(fract(bl / 8.0) - 0.5);                                                  // cut facets, four per block
+        float facet = max(fq.x, fq.y);
+        n = normalize(n + vec3((fract(bl / 8.0) - 0.5) * 0.5, 0.0)); diff = max(dot(n, L), 0.0);
+        c *= 0.8 + 0.35 * smoothstep(0.5, 0.38, facet);
+        float wv = bl.y - 8.0 - 3.0 * sin(p.x * 0.196 + 1.3);                                // one wavy line right across the floor
+        float pulse = 0.5 + 0.5 * sin(time * 1.7 - p.x * 0.012);
+        runeCol = mix(vec3(0.25, 0.55, 1.0), vec3(0.55, 1.0, 0.95), pulse);
+        rune = (1.0 - smoothstep(0.25, 0.9, abs(wv))) * (0.45 + 0.75 * pulse);
+        rune += 0.35 * (1.0 - smoothstep(0.0, 0.5, abs(facet - 0.5))) * pulse * step(0.5, hash(bIdx + floor(bl / 8.0) * 7.0));
+        specK = 1.2; shin = 80.0;
       }
       if (grassTop) c *= 0.9 + 0.25 * d0.r;
 
@@ -296,9 +325,20 @@ const FRAG = /* glsl */`
         col = c * (0.34 * ao + 0.9 * diff);
         col += pow(max(dot(n, Hv), 0.0), shin) * specK * (t == 6 ? mix(vec3(1.0), c * 1.6, 0.5) : vec3(1.0));
         col = depthGrade(col, p.y);
+        // rim light on edges that face a cave or the shaft: cool blue up high, green in the mantle, ember red near the core
+        vec4 lip = open * (1.0 - smoothstep(vec4(0.0), vec4(3.5), vec4(bl.x, e1.x, bl.y, e1.y)));
+        float rim = max(max(lip.x, lip.y), max(lip.z, lip.w)) * (0.35 + 0.65 * max(lip.z, lip.x));
+        vec3 rimCol = p.y < 1800.0 ? vec3(0.55, 0.75, 1.0) : p.y < 3600.0 ? vec3(0.45, 1.0, 0.75) : vec3(1.0, 0.45, 0.2);
+        col += rimCol * rim * 0.16 * (0.4 + 0.6 * smoothstep(300.0, 1200.0, p.y));
+        col += c * ballLight(p, n);
       }
+      bool special = (id > 9.5 && id < 13.5) || (id > 20.5 && id < 24.5);
       if ((id > 9.5 && id < 13.5) || (id > 22.5 && id < 23.5))
         col += 0.6 * step(0.995, hash(floor(p * 2.0) + floor(time * 4.0))) * d0.a;            // ore glints
+      // zoomed far out: richer colours, and ore and finds light up so they still stand out
+      vec3 lum = vec3(dot(col, vec3(0.3, 0.59, 0.11)));
+      col = mix(col, mix(lum, col, 1.25), far * 0.6);
+      if (special) col = mix(col, pal(id) * (1.05 + 0.25 * sin(time * 3.0 + bh * 6.0)), far * 0.6);
       // night and rain near the surface: darker, bluer, wet
       float sk = smoothstep(430.0, 170.0, p.y);
       col = mix(col, col * vec3(0.32, 0.38, 0.6), night.x * sk * (glow ? 0.3 : 1.0));
@@ -326,7 +366,7 @@ const FRAG = /* glsl */`
         float face = solid(prev - ivec2(0, 1)) > 0.5 ? 0.42 : 0.6;
         c *= face * (1.06 - 0.06 * float(k)) * (0.88 + 0.24 * hash(floor(q)));
         if (emissive(hid)) c = pal(hid) * (0.75 + 0.1 * face) + vec3(0.15, 0.05, 0.0);
-        else c = depthGrade(c, cell.y);
+        else c = depthGrade(c, cell.y) + c * ballLight(cell + 0.5, vec3(0.0, 0.0, 1.0)) * 0.8;
         // a thin dark line where the wall meets the back
         if (k == SIDE) c *= 0.75;
         outColor = vec4(c, 1.0);
@@ -348,7 +388,7 @@ const PRE_FRAG = /* glsl */`
   void main() {
     vec2 p = vec2(vWorld.x, -vWorld.y);
     ivec2 lc = ivec2(floor(p) - origin);
-    float id = floor(texelFetch(map, clamp(lc, ivec2(0), ivec2(255)), 0).r * 255.0 + 0.5);
+    float id = floor(texelFetch(map, clamp(lc >> 4, ivec2(0), ivec2(15)), 0).r * 255.0 + 0.5);
     if (id < 0.5 || (id > 14.5 && id < 16.5) || p.x >= ${W}.0 || p.y >= ${H}.0) discard;
     outColor = vec4(0.0);
   }`;
@@ -454,9 +494,11 @@ const BAKE_FRAG = /* glsl */`
 const BALL_VERT = /* glsl */`
   in vec4 aBall; in vec2 aVel;   // x, -y, radius, depth 0..1 / velocity (field units)
   uniform float minR;
-  out vec2 vQ; out float vDepth; flat out int vKind;
+  out vec2 vQ; out float vDepth; out float vFar; out float vFlash; flat out int vKind;
   void main() {
     float r = max(aBall.z, minR);
+    vFar = clamp(minR / max(aBall.z, 0.01) - 1.0, 0.0, 1.0);   // 1 when drawn at least twice its real size (zoomed far out)
+    vFlash = aVel.x;
     vec2 q = position.xy * 3.2;
     vQ = q; vKind = int(aBall.w); vDepth = fract(aBall.w);
     vec2 v = vec2(aVel.x, -aVel.y); float sp = length(v);
@@ -467,7 +509,12 @@ const BALL_VERT = /* glsl */`
   }`;
 const BALL_FRAG = /* glsl */`
   precision highp float;
-  in vec2 vQ; in float vDepth; flat in int vKind; uniform float time; out vec4 outColor;
+  in vec2 vQ; in float vDepth; in float vFar; in float vFlash; flat in int vKind; uniform float time; out vec4 outColor;
+  // colour that tells a kind apart at a glance: ball, bomb, drill, bomblet, magnet, splitter
+  vec3 kindCol(int k) {
+    return k == 1 || k == 3 ? vec3(1.0, 0.3, 0.18) : k == 2 ? vec3(0.35, 0.85, 1.0) : k == 4 ? vec3(1.0, 0.35, 0.55)
+         : k == 5 ? vec3(0.45, 1.0, 0.4) : vec3(1.0, 0.9, 0.7);
+  }
   vec4 over(vec4 top, vec4 bot) {
     float a = top.a + bot.a * (1.0 - top.a);
     return a > 0.0 ? vec4((top.rgb * top.a + bot.rgb * bot.a * (1.0 - top.a)) / a, a) : vec4(0.0);
@@ -516,15 +563,42 @@ const BALL_FRAG = /* glsl */`
       if (col.a < 0.003) discard;
       outColor = col; return;
     }
+    if (vKind == 9) {                                     // a cannon: a steel mount with its barrel pointing down
+      int wk = int(vDepth * 8.0 + 0.5);                  // which weapon it fires
+      vec3 wc = kindCol(wk == 1 ? 2 : wk == 2 ? 5 : wk == 3 ? 1 : wk == 4 ? 4 : 0);
+      vec2 bq = abs(vQ - vec2(0.0, 0.35)) - vec2(0.85, 0.5);
+      float mount = length(max(bq, 0.0)) + min(max(bq.x, bq.y), 0.0) - 0.22;
+      vec2 brq = abs(vQ - vec2(0.0, -0.55)) - vec2(0.3, 0.6);
+      float barrel = length(max(brq, 0.0)) + min(max(brq.x, brq.y), 0.0) - 0.05;
+      float sh = min(mount, barrel);
+      float a = 1.0 - smoothstep(-aa, aa, sh);
+      vec3 c = mix(vec3(0.62, 0.68, 0.78), vec3(0.22, 0.25, 0.32), smoothstep(0.8, -1.2, vQ.y));
+      c *= 0.85 + 0.3 * smoothstep(0.3, -0.3, vQ.x);                                       // lit from the left
+      c = mix(c, wc, (1.0 - smoothstep(0.08, 0.16, abs(vQ.y - 0.35))) * step(abs(vQ.x), 0.85));   // weapon colour band
+      c = mix(c, vec3(0.06, 0.07, 0.1), smoothstep(-0.1, 0.0, sh));                         // outline
+      float muzzle = exp(-length(vQ - vec2(0.0, -1.25)) * 3.0) * vFlash * 7.0;
+      col = over(vec4(c, a), vec4(wc, (0.22 + 0.3 * vFar) * exp(-max(sh, 0.0) * 2.0) * (1.0 - smoothstep(2.4, 3.2, d))));
+      col = over(vec4(vec3(1.0, 0.85, 0.5), clamp(muzzle, 0.0, 1.0)), col);
+      if (col.a < 0.003) discard;
+      outColor = col; return;
+    }
     if (vKind == 8) {                                     // an ember wisp: a flickering spark of fire
       float core = 1.0 - smoothstep(0.25, 0.75, d + 0.1 * sin(atan(vQ.y, vQ.x) * 5.0 + time * 9.0));
       col = over(vec4(mix(vec3(1.0, 0.5, 0.1), vec3(1.0, 0.95, 0.7), core), core), col);
       if (col.a < 0.003) discard;
       outColor = col; return;
     }
+    // zoomed far out: a coloured ring and halo per kind, so a bomb never looks like a ball
+    if (vFar > 0.0 && vKind != 0) {
+      vec3 kc = kindCol(vKind);
+      float ring = (1.0 - smoothstep(0.14, 0.24, abs(d - 1.45))) * vFar;
+      if (vKind == 1 || vKind == 3) ring *= 0.55 + 0.45 * step(0.5, fract(time * 3.0));     // bombs blink
+      col = over(vec4(kc, ring), col);
+      col = over(vec4(kc, 0.25 * vFar * exp(-max(d - 1.0, 0.0) * 1.2) * (1.0 - smoothstep(2.4, 3.2, d))), col);
+    }
     // shadow, down and to the right
     float ds = length(vQ - vec2(0.5, -0.65));
-    col = over(vec4(0.0, 0.0, 0.0, (1.0 - smoothstep(0.7, 1.15, ds)) * 0.5), col);
+    col = over(vec4(0.0, 0.0, 0.0, (1.0 - smoothstep(0.7, 1.15, ds)) * 0.5 * (1.0 - vFar)), col);
     // sphere
     if (d < 1.0 + aa) {
       float z = sqrt(max(0.0, 1.0 - d * d));
@@ -544,6 +618,7 @@ const BALL_FRAG = /* glsl */`
       } else if (vKind == 2) {                              // drill: steel with a spinning spiral
         base = vec3(0.62, 0.7, 0.78) * (0.75 + 0.35 * step(0.5, fract(atan(vQ.y, vQ.x) / 6.2832 * 3.0 + length(vQ) * 1.5 - time * 6.0)));
       }
+      if (vKind != 0) base = mix(base, kindCol(vKind), vFar * 0.75);   // far out: the shell takes the kind's colour
       vec3 c = base * (0.32 + 0.82 * diff);
       c += pow(max(dot(n, normalize(L + vec3(0.0, 0.0, 1.0))), 0.0), 28.0) * 0.7;
       c = mix(c, vec3(0.18, 0.1, 0.05), smoothstep(0.82, 1.0, d) * 0.85);   // dark outline
@@ -564,6 +639,9 @@ const DEBRIS_FRAG = /* glsl */`
     float s = (p.x < 0.3 || p.y < 0.3) ? 1.3 : (p.x > 0.72 || p.y > 0.72) ? 0.55 : 1.0;
     gl_FragColor = vec4(vCol * s, 1.0);
   }`;
+
+// light colour of each kind of ball: ball, bomb, drill, bomblet, magnet, splitter
+const LIGHT_COL = [[1.0, 0.78, 0.5], [1.0, 0.4, 0.15], [0.5, 0.85, 1.0], [1.0, 0.45, 0.2], [1.0, 0.4, 0.5], [0.55, 1.0, 0.5]];
 
 function byteTex(data, w, h) {
   const t = new THREE.DataTexture(data, w, h, THREE.RedFormat, THREE.UnsignedByteType);
@@ -608,6 +686,11 @@ export class View {
     const palette = new THREE.DataTexture(pal, 256, 1, THREE.RGBAFormat);
     palette.needsUpdate = true;
     this.time = { value: 0 };
+    // up to 8 flying balls near the middle of the screen light up the rock around them
+    this.lights = { value: Array.from({ length: 8 }, () => new THREE.Vector4()) };
+    this.lightCol = { value: Array.from({ length: 8 }, () => new THREE.Vector3()) };
+    this.lightOn = true;
+    this.lightPick = new Int32Array(8); this.lightD = new Float32Array(8);
     this.detail = { value: 1 };
 
     // bake the surface detail atlas once
@@ -630,14 +713,14 @@ export class View {
     for (let x = 0; x < W; x++) surf[x] = Math.min(255, Math.floor(game.gen.column(x)[0]));
     const surfTex = byteTex(surf, W, 1);
     // stand-ins for "outside the field": open sky above, solid rock elsewhere
-    const airTex = byteTex(new Uint8Array(CS * CS), CS, CS);
-    const rockTex = byteTex(new Uint8Array(CS * CS).fill(254), CS, CS);
+    const airTex = byteTex(new Uint8Array(BPC * BPC), BPC, BPC);
+    const rockTex = byteTex(new Uint8Array(BPC * BPC).fill(254), BPC, BPC);
 
     // one mesh + two 1-byte textures (material, wear) per chunk
     const geo = new THREE.PlaneGeometry(CS, CS);
     this.chunkTex = []; this.chunkMesh = []; this.wearTex = [];
     for (let ci = 0; ci < CX * CY; ci++) {
-      this.chunkTex.push(byteTex(new Uint8Array(CS * CS), CS, CS));
+      this.chunkTex.push(byteTex(new Uint8Array(BPC * BPC), BPC, BPC)); // one texel per block
       const wt = new THREE.DataTexture(new Uint8Array(BPC * BPC * 2), BPC, BPC, THREE.RGFormat, THREE.UnsignedByteType);
       wt.magFilter = wt.minFilter = THREE.NearestFilter; wt.generateMipmaps = false; wt.unpackAlignment = 1; wt.needsUpdate = true;
       this.wearTex.push(wt);
@@ -662,6 +745,7 @@ export class View {
           wearMap: { value: this.wearTex[ci] }, palette: { value: palette }, surf: { value: surfTex },
           detailMap: { value: detailRT.texture },
           origin: { value: new THREE.Vector2(cx * CS, cy * CS) }, time: this.time, detail: this.detail, night: this.back.night,
+          lights: this.lights, lightCol: this.lightCol,
         },
       });
       const mesh = new THREE.Mesh(geo, mat);
@@ -697,6 +781,13 @@ export class View {
     this.ballMesh.frustumCulled = false;
     this.ballMesh.renderOrder = ORDER.balls;
     this.scene.add(this.ballMesh);
+
+    // cannon guides: a faint line from each cannon down to the rock it fires at
+    const gg = new THREE.BufferGeometry();
+    gg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(16 * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    this.guides = new THREE.LineSegments(gg, new THREE.LineBasicMaterial({ color: 0x9fdcff, transparent: true, opacity: 0.35, depthTest: false, depthWrite: false }));
+    this.guides.frustumCulled = false; this.guides.renderOrder = ORDER.balls - 0.5;
+    this.scene.add(this.guides);
 
     // debris: ring buffer of points
     this.debrisMax = 8000;
@@ -882,7 +973,7 @@ export class View {
     const pr = this.renderer.getPixelRatio();
     this.detail.value = Math.min(1, Math.max(0, (zoom * pr - 0.45) / 0.9));
     this.fxScale.value = zoom * pr;
-    this.minR.value = 1.6 / zoom;
+    this.minR.value = 4.5 / zoom; // a ball is never drawn smaller than 9 screen pixels across
     this.debrisSize.value = Math.max(2, Math.min(30, zoom * 4.5)) * pr;
   }
 
@@ -894,18 +985,64 @@ export class View {
     this.perf.t = 0; this.perf.frames = 0; this.perf.good = 0;
   }
 
-  /** Lowers the render resolution when the frame rate drops, and raises it again when there is room. */
+  /** Lowers the render resolution when the frame rate drops, and raises it again when there is room.
+   *  Calm on purpose: changing the resolution itself costs a hitch, so it waits for a clear trend,
+   *  and a level that was too slow before is only tried again after a long good stretch. */
   adapt(dt) {
     const p = this.perf;
     p.t += dt; p.frames++;
     if (p.t < 2) return;
     const fps = p.frames / p.t, r = this.renderer.getPixelRatio();
     p.t = 0; p.frames = 0;
+    p.bad = fps < 42 ? (p.bad || 0) + 1 : 0;
     let next = r;
-    if (fps < 40 && r > this.minRatio) { next = Math.max(this.minRatio, r - 0.25); p.good = 0; }
-    else if (fps > 57) { if (++p.good >= 3 && r < this.maxRatio) { next = Math.min(this.maxRatio, r + 0.25); p.good = 0; } }
-    else p.good = 0;
+    if (p.bad >= 2 && r > this.minRatio) { next = Math.max(this.minRatio, r - 0.25); p.good = 0; p.bad = 0; p.failed = r; }
+    else if (fps > 57) {
+      const need = p.failed && r + 0.25 >= p.failed ? 15 : 4;  // 30 s of smooth frames before trying a level that was too slow
+      if (++p.good >= need && r < this.maxRatio) { next = Math.min(this.maxRatio, r + 0.25); p.good = 0; }
+    } else p.good = 0;
     if (next !== r) { this.renderer.setPixelRatio(next); this.renderer.setSize(this.w, this.h, false); }
+  }
+
+  /** Chooses the (up to) 8 balls nearest the middle of the screen as lights for the rock shader. */
+  pickLights(b) {
+    const L = this.lights.value, C = this.lightCol.value, pick = this.lightPick, dd = this.lightD;
+    let m = 0;
+    if (this.lightOn) {
+      const hw = this.w / 2 / this.zoom + 60, hh = this.h / 2 / this.zoom + 60, cx = this.camX, cy = this.camY;
+      for (let i = 0; i < b.n; i++) {
+        const dx = b.px[i] - cx, dy = b.py[i] - cy;
+        if (dx > hw || dx < -hw || dy > hh || dy < -hh || b.py[i] < 200) continue;
+        const d = dx * dx + dy * dy;
+        if (m === 8 && d >= dd[7]) continue;
+        let k = m < 8 ? m++ : 7;
+        while (k > 0 && dd[k - 1] > d) { dd[k] = dd[k - 1]; pick[k] = pick[k - 1]; k--; }
+        dd[k] = d; pick[k] = i;
+      }
+    }
+    for (let k = 0; k < 8; k++) {
+      if (k >= m) { L[k].w = 0; continue; }
+      const i = pick[k], kind = b.kind[i], y = b.py[i], deep = Math.min(1, y / 3000);
+      L[k].set(b.px[i], y, kind === 1 ? 80 : 64, (0.35 + 0.9 * deep) * (kind === 0 ? 1 : 1.3));
+      const c = LIGHT_COL[kind] || LIGHT_COL[0];
+      C[k].set(c[0], c[1], c[2]);
+    }
+  }
+
+  /** Guide lines under the cannons, down to the first rock. */
+  syncGuides(g) {
+    const a = this.guides.geometry.attributes.position, p = a.array, f = g.field;
+    let k = 0;
+    for (const c of g.cannons) {
+      if (k >= 8) break;
+      let y = c.y + 14;
+      while (y < H && !SOLID[f.get(c.x | 0, y | 0)]) y += 8;
+      p[k * 6] = c.x; p[k * 6 + 1] = -(c.y + 14); p[k * 6 + 3] = c.x; p[k * 6 + 4] = -y;
+      k++;
+    }
+    this.guides.geometry.setDrawRange(0, k * 2);
+    this.guides.visible = k > 0;
+    a.needsUpdate = true;
   }
 
   sync(dt) {
@@ -913,17 +1050,18 @@ export class View {
     this.time.value += dt;
     if (dt > 0 && this.adaptive && this.autoQuality) this.adapt(dt);
 
-    // upload changed chunks (at most 24 per frame)
-    let uploads = 0;
-    while (f.dirtyList.length && uploads < 24) {
-      const ci = f.dirtyList.shift();
+    // upload changed chunks: 256 bytes each (one per block), so all of them every frame
+    const dl = f.dirtyList;
+    for (let k = 0; k < dl.length; k++) {
+      const ci = dl[k], m = f.mat[ci];
       f.dirtyFlag[ci] = 0;
-      const tex = this.chunkTex[ci];
-      tex.image.data = f.mat[ci];
+      if (!m) continue;
+      const tex = this.chunkTex[ci], d = tex.image.data;
+      for (let by = 0, i = 0; by < BPC; by++) for (let bx = 0; bx < BPC; bx++, i++) d[i] = m[(by << 12) | (bx << 4)];
       tex.needsUpdate = true;
       this.chunkMesh[ci].visible = true;
-      uploads++;
     }
+    dl.length = 0;
     // hit flashes fade out over about a third of a second
     const fade = Math.ceil(dt * 255 * 3), fl = f.flashList;
     for (let i = fl.length - 1; i >= 0; i--) {
@@ -961,6 +1099,7 @@ export class View {
       ba[o] = b.px[i]; ba[o + 1] = -b.py[i]; ba[o + 2] = b.r[i]; ba[o + 3] = b.kind[i] + Math.min(0.99, Math.max(0, b.py[i] / H));
       va[i * 2] = b.vx[i]; va[i * 2 + 1] = b.vy[i];
     }
+    this.pickLights(b);
     let n = b.n;
     const extra = (x, y, r, kind, ph, vx = 0, vy = 0) => {
       if (n >= this.ballAttr.count) return;
@@ -969,6 +1108,11 @@ export class View {
       va[n * 2] = vx; va[n * 2 + 1] = vy; n++;
     };
     for (const r of g.bots) extra(r.x, r.y, 8, 6, 0.5);
+    for (const c of g.cannons) {
+      c.flash = Math.max(0, (c.flash || 0) - dt);
+      extra(c.x, c.y, 11, 9, CANNON_WEAPONS.indexOf(c.w) / 8, c.flash, 0);
+    }
+    this.syncGuides(g);
     for (const c of g.critters) extra(c.x, c.y, c.kind ? 6 : 9, c.kind ? 8 : 7, (c.phase % 1 + 1) % 1 * 0.99);
     this.ballMesh.geometry.instanceCount = n;
     if (n) {

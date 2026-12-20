@@ -1,6 +1,6 @@
 // Boot: wires the game, the three.js view, the HTML interface and input together.
 import { DT, W, H } from './config.js';
-import { Game } from './core/game.js';
+import { Game, CANNON_WEAPONS } from './core/game.js';
 import { View } from './render/view.js';
 import { Hud } from './ui/hud.js';
 import { startAudio, frameSounds, buySound, boomSound, clickSound, setMuted, isMuted, suspendAudio, setMusicDepth, setMusicLayer, outputLevel,
@@ -61,8 +61,27 @@ async function start(hotData = {}) {
     buySound();
     // a new weapon is picked right away
     if (WEAPONS.includes(id)) { game.weapon = id; hud.toast(`${WEAPON_NAMES[id]} unlocked`, `Selected. Tap the ground to use it; switch with the weapon bar or keys 1–${WEAPONS.length}`, 4); }
+    if (id === 'cannon') setPlacing(true);
     if (id === 'miners' && game.eco.level.miners === 1) hud.toast('Your first robot', 'It digs on its own, and keeps digging while you are away', 4);
   }, selectWeapon);
+  // cannon placing mode: taps put down (or take away) a cannon that fires the selected weapon
+  let placing = false;
+  const cannonBtn = document.getElementById('cannonBtn');
+  const setPlacing = (on) => {
+    placing = on && game.eco.cannons > 0;
+    cannonBtn.setAttribute('aria-pressed', String(placing));
+    document.body.classList.toggle('placing', placing);
+    if (placing) hud.toast('Place cannons', `Tap where a cannon should go: it fires your selected weapon (${WEAPON_NAMES[CANNON_WEAPONS.includes(game.weapon) ? game.weapon : 'ball'].toLowerCase()}) straight down. Tap a cannon to remove it`, 4);
+  };
+  cannonBtn.addEventListener('click', () => setPlacing(!placing));
+  const placeCannon = (sx, sy) => {
+    const [x, y] = view.toField(sx, sy);
+    const r = game.toggleCannon(x, y);
+    clickSound();
+    if (r === 'full') hud.toast('All cannons placed', 'Tap one to move it, or buy more in the Cannons upgrades', 2.5);
+    else if (r === 'blocked') hud.toast('No room there', 'Cannons need an open spot', 2);
+    else if (r === 'placed' && game.cannons.length >= game.eco.cannons) setPlacing(false);
+  };
   /** Uses the selected weapon at screen x, with its sound. */
   const useWeapon = (sx) => {
     const n = game.drop(view.toField(sx, 0)[0]);
@@ -155,6 +174,7 @@ async function start(hotData = {}) {
     if (e.pointerType === 'mouse') hover = { x, y }; else lensAt = { x, y };
     pointers.set(e.pointerId, { x, y });
     if (e.pointerType === 'mouse' && (e.button !== 0 || keys.has('Space'))) { pan = { x, y, camX: view.camX, camY: view.camY }; return; }
+    if (placing && pointers.size === 1) { if (running) placeCannon(x, y); return; }
     // every press drops a ball right away (a quick tap can end before the next frame),
     // even a second finger: fast taps with two thumbs often overlap
     if (running) useWeapon(x);
@@ -206,6 +226,7 @@ async function start(hotData = {}) {
     keys.add(e.code);
     if (e.code === 'Space') e.preventDefault();
     if (e.code === 'KeyZ') toggleLens();
+    if (e.code === 'KeyC' && started && !anyWindow()) setPlacing(!placing);
     if (e.code === 'Equal' || e.code === 'NumpadAdd') view.setZoom(view.zoom * 1.25);
     if (e.code === 'Minus' || e.code === 'NumpadSubtract') view.setZoom(view.zoom / 1.25);
     if (e.code === 'KeyF') { view.zoom = view.fitWidth(); view.clampCamera(); }
@@ -508,7 +529,9 @@ async function start(hotData = {}) {
         while (dropAcc >= 1) { dropAcc--; useWeapon(dropping.x); }
       }
       acc += frame;
-      while (acc >= DT) { game.step(DT); acc -= DT; }
+      // at most 4 steps a frame: after a long stall the game slows down a moment instead of freezing to catch up
+      for (let k = 0; acc >= DT && k < 4; k++) { game.step(DT); acc -= DT; }
+      if (acc > DT) acc = 0;
       if (game.over && !dailyDone) endDaily();
     }
     game.generate(5, Math.floor(view.camY / 256));
@@ -570,6 +593,16 @@ async function start(hotData = {}) {
         if (view.shakeOn) view.shake = Math.max(view.shake, 1.6);
         for (let k = 0; k < 5; k++) view.pulse(view.camX + (k - 2) * hw * 0.5, n.y, 120);
         if (view.particles) for (let k = 0; k < 6; k++) view.burst(view.camX + (k - 2.5) * hw * 0.35, n.y + 16, [0.75, 0.82, 0.95], 30);
+      } else if (n.type === 'floor') {
+        gateSound(); buzz([40, 30, 80]);
+        hud.toast(`Floor ${n.floor} cleared!`, `The seal shatters · +${fmt(n.amount)} coins. Dig out the next floor wall to wall`, 4);
+        if (view.shakeOn) view.shake = Math.max(view.shake, 1.1);
+        for (let k = 0; k < 4; k++) view.pulse(view.camX + (k - 1.5) * hw * 0.6, n.y, 90);
+        if (view.particles) for (let k = 0; k < 6; k++) view.burst(view.camX + (k - 2.5) * hw * 0.35, n.y + 8, [0.55, 0.85, 1.0], 24);
+      } else if (n.type === 'gateOpen') {
+        goalSound(); buzz([30, 30, 60]);
+        hud.toast(`${GATES[n.gate].name} unlocked`, 'The floor above is cleared: now break the gate with anything you have', 4);
+        for (let k = 0; k < 3; k++) view.pulse(view.camX + (k - 1) * hw * 0.7, n.y, 70);
       } else if (n.type === 'quake') {
         quakeSound(n.amount); buzz(n.amount >= 1 ? [40, 30, 90, 30, 160] : [30, 30, 60]);
         if (view.shakeOn) view.shake = Math.max(view.shake, 1.8 * n.amount);

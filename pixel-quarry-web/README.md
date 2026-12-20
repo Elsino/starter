@@ -30,15 +30,27 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
   (cracks spread from near its middle) until it bursts into chunky pieces
 - **Hits by depth**: the top rows break in one hit; health grows with depth and with the material
   (soil, clay, mantle rock, molten iron, core iron, ores), and deeper blocks pay more
+- **Floors**: sealed layers of black glass (with a glowing ward line) split the ground into floors, and the
+  boss gates count as floors too. A seal can't be broken: dig out 65% of the floor above it, from wall to wall,
+  and it shatters with a bonus. A gate only starts taking damage once the floor above it is cleared. One deep
+  shaft no longer gets you anywhere. The bar at the top shows how much of the current floor is dug out
+- **Speed counts**: hits do more damage the faster a ball moves (about ×1 at 300 px/s, up to ×2.5 near top
+  speed), so a ball that falls a long way hits much harder; bombs blast harder the faster they land, and a
+  falling drill slams its first strike in
 - Wavy layers, harder pockets, caves, copper/silver/gold/diamond ore, TNT blocks
 - **Treasure chests** (coins) and **power crystals** (a frenzy of double damage); **combos** for
   breaking many blocks quickly, with a bonus at each milestone
 - **Weapons** (pick with the weapon bar or keys 1–7; the bar shows what you own plus the next one), each with
   its own upgrades and a **choice of two paths** (buying one closes the other):
   - Balls: capacity, damage, energy, multi-drop, size, bounce, critical hits, auto-dropper; heavy or super bouncy
-  - Bombs: explode on contact; blast radius, blast power, cluster bomblets; big bang or carpet bombing
+  - Drills (2nd, 400 coins): fall straight down and grind, keep falling after they break through, and slam in
+    after a fall; bit power, fuel, motor speed; twin drills or deep-core bit
   - Splitters: burst into a fan of balls on rock they can't break; burst size; shrapnel or chain split
-  - Drills: fall straight down and grind; bit power, fuel, motor speed; twin drills or deep-core bit
+  - Bombs (4th, 4,000 coins, 25 coins each): explode on contact; blast radius, blast power, cluster bomblets;
+    big bang or carpet bombing
+  - **Cannons**: launchers you place anywhere (the cannon button or C, then tap; tap one again to remove it).
+    Each fires the weapon that was selected when you placed it straight down, by itself, and pays for its
+    shots; a faint line shows where it aims. Upgrades: more cannons (up to 8), reload, muzzle speed
   - Laser: a beam from the sky that burns down one column and recharges; power, beam time, recharge, width; overcharge or long burn
   - Magnets: steer toward the nearest ore, and ore they break pays extra; range, ore bonus; strong field or golden touch
   - Earthquake: charges up, then cracks every block on screen; power, recharge; aftershock or seismic charge
@@ -90,18 +102,29 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
 - Effects: crack stages, block bursts, impact flashes and dust, critical-hit stars, drill sparks,
   glowing laser beams, chest and crystal bursts, a violet frenzy glow
 - **TNT blocks** (red, striped) blow round craters and can chain
-- 25 upgrades, free ball when broke; the balance bot (with weapons) reaches the core in about an hour
+- 29 upgrades, free ball when broke; the balance bot (with weapons, clearing floor by floor) reaches the core
+  in about an hour
 - Midnight-glass HUD: just two pills at the top (a coin and your coins, a ball and balls in play; an
   hourglass shows when every ball is out, a small timer when you are out of coins), an icon toolbar and a
   weapon dock; a **slim see-through depth ruler** with layer labels and a gold tag for your deepest point;
   depth, rocks mined and the way to the center sit in a card in the side panel; minimap, win screen
-- Rendering: blocks are bevelled tiles (a wide rounded lip facing open space, a chamfer against other rock);
-  a depth pre-pass marks solid rock so the animated cave backdrop is only shaded where it can be seen, and
-  the night and rain layers switch off in plain daylight
+- Rendering: blocks are bevelled tiles (a wide rounded lip facing open space, a chamfer against other rock)
+  with a coloured rim light on edges that face a cave (cool blue up high, green in the mantle, ember red deep
+  down); the 8 balls nearest the middle of the screen light up the rock around them (bombs orange, drills
+  cyan); a depth pre-pass marks solid rock so the animated cave backdrop is only shaded where it can be seen,
+  and the night and rain layers switch off in plain daylight
+- **Zoomed far out**: balls are never drawn smaller than 9 screen pixels across, every other kind gets its
+  own coloured ring and halo (bombs blink red, drills cyan, splitters green, magnets pink), ore and finds glow,
+  and colours get a little richer so the layers still read
+- Smooth frames: the material textures hold one texel per block (256 bytes a chunk instead of 64 KB, so every
+  changed chunk is uploaded at once), saves are 64× smaller, the game runs at most 4 steps a frame after a
+  stall instead of freezing to catch up, and the auto resolution only steps down after two slow readings
+  and waits 30 s before trying a level that was too slow
 - **Hide the interface** with the eye button or H: only a small eye (with your coins) stays; tap it to bring
   everything back. The choice is remembered
 - **Zoom** with the wheel where you point (up to ×10) and a **magnifier** lens (Z) that follows the cursor
-- **Saving** in the browser (IndexedDB, compressed; autosave every 20 s), New game button
+- **Saving** in the browser (IndexedDB, compressed, 1 KB per changed chunk; autosave every 20 s; older saves
+  still load), New game button
 - **Main menu** (Start / Resume, New game, Settings, How to play); Esc pauses the game and opens it
 - **Settings** window (gear button) with four tabs:
   - **Audio**: master, music and sound-effects sliders, plus separate sliders for digging, ore,
@@ -135,7 +158,8 @@ Open http://localhost:8000. Edit any file in `src/` and refresh.
 | Input | Action |
 |---|---|
 | Click / hold | Use the selected weapon at the cursor |
-| 1–7 | Balls, bomb, splitter, drill, laser, magnet, earthquake |
+| 1–7 | Balls, drill, splitter, bomb, laser, magnet, earthquake |
+| C | Place cannons (then tap; tap a cannon to remove it) |
 | J | Journal (goals, museum, stats, rebirth) |
 | H | Hide or show the interface |
 | Wheel | Zoom in/out where you point (up to ×10) |
@@ -179,7 +203,8 @@ tools/
 
 ## Balancing
 ```bash
-node tools/balance.mjs 70     # 70 simulated minutes; the bot also uses every weapon, and reports each gate
+node tools/balance.mjs 70     # 70 simulated minutes; the bot aims at the least-dug column of the current floor,
+                              # uses every weapon and cannons, and reports each floor and gate
 ```
 Prints coins, blocks mined, deepest point and upgrade levels each minute. Change numbers in
 `src/core/economy.js` (`UPGRADES`, `recompute()`), block health and value in `src/core/materials.js` (`blockHp`, `depthValue`), then run it again.

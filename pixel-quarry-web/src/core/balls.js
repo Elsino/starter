@@ -2,6 +2,9 @@
 import { GRAVITY, MAX_SPEED, MIN_KICK, MAX_BALLS, MAX_AGE, PLOW_DRAG, BSHIFT, BLOCK } from '../config.js';
 import { HARDNESS, SOLID, WATER, LAVA, isOre } from './materials.js';
 
+/** Damage multiplier for a hit at speed sp (px/s): about ×1 at 300 px/s, up to ×2.5 near top speed. */
+export const speedFactor = (sp) => Math.min(2.5, 0.6 + sp / 700);
+
 export const BALL = 0, BOMB = 1, DRILL = 2, BOMBLET = 3, MAGNET = 4, SPLIT = 5;
 
 // scratch: the blocks one ball touches in one sub-step, and how many of their pixels
@@ -65,9 +68,9 @@ export class Balls {
     this.tx[i] = tx; this.ty[i] = ty;
   }
 
-  /** Damage for one hit, with the frenzy multiplier and a chance of a critical hit. */
-  hitPower(i, x, y, eco, rand) {
-    let d = this.dmg[i] * eco.mul;
+  /** Damage for one hit, with the frenzy multiplier, the impact speed and a chance of a critical hit. */
+  hitPower(i, x, y, eco, rand, speed = 1) {
+    let d = this.dmg[i] * eco.mul * speed;
     if (eco.crit > 0 && rand() < eco.crit) {
       d *= 3;
       if (this.critN < this.critMax) { const c = this.critN++ * 2; this.crits[c] = x; this.crits[c + 1] = y; }
@@ -98,6 +101,8 @@ export class Balls {
       }
       let sp = Math.hypot(vx, vy);
       if (sp > MAX_SPEED) { vx *= MAX_SPEED / sp; vy *= MAX_SPEED / sp; sp = MAX_SPEED; }
+      // faster hits hurt more: gravity speeds a falling ball up, so a long drop hits much harder
+      const fast = speedFactor(sp);
       // Sub-steps no longer than 3/4 of the radius: the ball can never skip a pixel.
       const steps = Math.max(1, Math.ceil((sp * dt) / Math.max(1, R * 0.75)));
       const sx = (vx * dt) / steps, sy = (vy * dt) / steps;
@@ -129,7 +134,7 @@ export class Balls {
         // bombs go off on the first touch
         if (kind === BOMB || kind === BOMBLET) {
           const r = kind === BOMB ? eco.bombRadius : eco.bombRadius * 0.6;
-          field.blasts.push(nx, ny, r, this.dmg[i] * eco.mul);
+          field.blasts.push(nx, ny, r, this.dmg[i] * eco.mul * Math.min(1.6, 0.6 + sp / 1000));
           if (kind === BOMB && eco.cluster > 0) this.clusters.push(nx, ny - 4);
           energy = 0;
           break;
@@ -137,16 +142,18 @@ export class Balls {
 
         // drills grind: one turn of the bit at a time, and they never bounce
         if (kind === DRILL) {
-          if (this.cool[i] > 0) { vy = 0; break; }
+          // a falling drill slams in: its first strike is free of the motor and hits harder the faster it fell
+          const slam = vy > 150 ? 1 + vy / 450 : 1;
+          if (this.cool[i] > 0 && slam === 1) { vy = 0; break; }
           this.cool[i] = 1 / eco.drillRate;
           for (let k = 0; k < nb; k++) {
             const hx = (tbx[k] + 0.5) * BLOCK, hy = (tby[k] + 0.5) * BLOCK;
-            const broke = field.hitBlock(tbx[k], tby[k], this.hitPower(i, hx, hy, eco, rand));
+            const broke = field.hitBlock(tbx[k], tby[k], this.hitPower(i, hx, hy, eco, rand, slam));
             if (broke) earned += eco.blockValue(broke, hy); else held++;
           }
           energy -= 1;
           if (this.sparkN < this.sparkMax) { const c = this.sparkN++ * 2; this.sparks[c] = nx; this.sparks[c + 1] = ny + R; }
-          if (held === 0) { px = nx; py = ny; vy *= 0.8; continue; }
+          if (held === 0) { px = nx; py = ny; vy = Math.max(vy * 0.9, 120); continue; } // broke through: keeps falling
           vy = 0;
           break;
         }
@@ -155,7 +162,7 @@ export class Balls {
         energy -= hard;
         for (let k = 0; k < nb; k++) {
           const hx = (tbx[k] + 0.5) * BLOCK, hy = (tby[k] + 0.5) * BLOCK;
-          const broke = field.hitBlock(tbx[k], tby[k], this.hitPower(i, hx, hy, eco, rand));
+          const broke = field.hitBlock(tbx[k], tby[k], this.hitPower(i, hx, hy, eco, rand, fast));
           if (broke) earned += eco.blockValue(broke, hy) * (kind === MAGNET && isOre(broke) ? eco.magnetPay : 1);
           else held++;
         }
