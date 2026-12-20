@@ -1,0 +1,29 @@
+# Pixel Quarry checks: logic tests, a bundle check and a short balance run on every push.
+name: Pixel Quarry
+on:
+  push:
+    paths: ['pixel-quarry-web/**', '.github/workflows/pixel-quarry.yml']
+  pull_request:
+    paths: ['pixel-quarry-web/**', '.github/workflows/pixel-quarry.yml']
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pixel-quarry-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: pixel-quarry-web/package-lock.json
+      - run: npm ci
+      - name: Logic tests
+        run: npm test
+      - name: The game bundles without errors
+        run: npm run check
+      - name: Balance smoke run (the default bot must reach the core within 90 minutes)
+        run: node tools/balance.mjs 90 20261220 baseline --quiet | tail -1 | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const r=JSON.parse(s);console.log(s);if(!r.won)process.exit(1)})"
+      - name: Single-file build
+        run: npm run build:single
