@@ -107,6 +107,8 @@ h2{margin:6px 0 8px;font-size:20px;color:var(--ink)}
 .card h1{font-size:clamp(44px,9vw,76px);margin:0;color:var(--gold);line-height:1;text-shadow:0 5px 0 #6b3a0c,0 10px 30px rgba(0,0,0,.6)}
 .card p{font-size:18px;color:var(--ink);margin:14px auto 22px;max-width:440px}
 #startBtn{font-size:26px;padding:12px 34px;border-radius:16px;border:0;background:var(--gold);color:var(--gold-ink);cursor:pointer;box-shadow:0 6px 0 #8a560f;min-height:56px}
+#startBtn:disabled{opacity:.7;cursor:progress}
+#dropAll{border-color:var(--gold)!important;color:var(--gold)}
 #startBtn:active{transform:translateY(3px);box-shadow:0 3px 0 #8a560f}
 .card .small{font-size:14px;color:var(--mute);margin-top:18px}
 
@@ -152,6 +154,7 @@ h2{margin:6px 0 8px;font-size:20px;color:var(--ink)}
   <div id="saved" hidden>Saved</div>
   <div id="tools">
     <button id="shopToggle" type="button">Upgrades</button>
+    <button id="dropAll" type="button" title="Drop every ball you have room for"><span class="full">Drop all</span><span class="short">All</span></button>
     <button id="zoomOut" type="button" aria-label="Zoom out">−</button>
     <button id="zoomIn" type="button" aria-label="Zoom in">+</button>
     <button id="fitBtn" type="button">Fit</button>
@@ -199,7 +202,7 @@ h2{margin:6px 0 8px;font-size:20px;color:var(--ink)}
     </svg>
     <h1>Pixel Quarry</h1>
     <p id="lead">6,371 km of rock between sea level and the center of the Earth. Drop bouncing balls, let them dig, and spend what you mine on bigger, harder, faster balls until you reach the core.</p>
-    <button id="startBtn" type="button">Start digging</button>
+    <button id="startBtn" type="button" disabled>Loading…</button>
     <p class="small">Depths use real figures: crust about 35 km, mantle to 2,890 km, liquid outer core to 5,150 km, solid inner core to the center at 6,371 km.</p>
   </div>
 </div>

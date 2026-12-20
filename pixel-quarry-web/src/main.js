@@ -63,7 +63,7 @@ async function start(hotData = {}) {
     location.reload();
   });
   if (save) {
-    document.getElementById('startBtn').textContent = 'Continue digging';
+    document.getElementById('startBtn').dataset.label = 'Continue digging';
     document.getElementById('lead').textContent = `Welcome back: ${new Intl.NumberFormat('en').format(save.mined)} rocks mined so far.`;
   }
 
@@ -80,15 +80,16 @@ async function start(hotData = {}) {
     if (e.pointerType === 'mouse') hover = { x, y }; else lensAt = { x, y };
     pointers.set(e.pointerId, { x, y });
     if (e.pointerType === 'mouse' && (e.button !== 0 || keys.has('Space'))) { pan = { x, y, camX: view.camX, camY: view.camY }; return; }
-    if (pointers.size === 2) { // second finger: switch from dropping to pan + pinch
+    // every press drops a ball right away (a quick tap can end before the next frame),
+    // even a second finger: fast taps with two thumbs often overlap
+    if (running) game.drop(view.toField(x, y)[0]);
+    if (pointers.size >= 2) { // two fingers down: stop the hold-to-drop stream; moving them pans and zooms
       dropping = null;
       const [a, b] = [...pointers.values()];
       pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), zoom: view.zoom, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, camX: view.camX, camY: view.camY };
       return;
     }
-    dropping = { x, y }; dropAcc = 0;
-    // drop the first ball right now: on a slow frame a quick click can end before the next frame
-    if (running) game.drop(view.toField(x, y)[0]);
+    dropping = { x, y, t: performance.now() }; dropAcc = 0;
   });
   canvas.addEventListener('pointermove', (e) => {
     const [x, y] = local(e);
@@ -107,7 +108,7 @@ async function start(hotData = {}) {
   });
   const up = (e) => {
     pointers.delete(e.pointerId);
-    if (pointers.size < 2) pinch = null;
+    if (pointers.size < 2) { if (pinch) dropping = null; pinch = null; }
     if (pointers.size === 0) { pan = null; dropping = null; }
   };
   canvas.addEventListener('pointerup', up);
@@ -195,16 +196,32 @@ async function start(hotData = {}) {
     return sx > 80 && sx < view.w - 10 && sy > 90 && sy < view.h - 10 ? [sx, sy] : null;
   };
   const overlay = document.getElementById('overlay');
-  document.getElementById('startBtn').addEventListener('click', () => {
+  // Drop all: releases every ball you have room (and coins) for, spread over the visible ground
+  document.getElementById('dropAll').addEventListener('click', () => {
+    if (!running) return;
+    const [x0] = view.toField(90, 0), [x1] = view.toField(view.w - 10, 0);
+    const lo = Math.max(10, x0), hi = Math.min(W - 10, x1);
+    const room = game.eco.capacity - game.balls.n;
+    for (let k = 0; k < room; k++) if (!game.drop(lo + (hi - lo) * ((k + 0.5) / room) + (Math.random() - 0.5) * 6)) break;
+  });
+
+  const startBtn = document.getElementById('startBtn');
+  startBtn.disabled = false;
+  startBtn.textContent = startBtn.dataset.label || 'Start digging';
+  startBtn.addEventListener('click', () => {
     startAudio();
     overlay.hidden = true;
     running = true;
     last = performance.now();
   });
 
+  let idle = 1;
   view.renderer.setAnimationLoop((now) => {
     const frame = Math.min(0.1, (now - last) / 1000);
     last = now;
+    // behind the start screen the picture only needs an occasional refresh: keeps the button responsive
+    view.adaptive = running;
+    if (!running) { idle += frame; if (idle < 0.5) return; idle = 0; }
     // scroll keys
     const sp = 900 / view.zoom * frame;
     if (keys.has('KeyW') || keys.has('ArrowUp')) view.camY -= sp;
@@ -215,7 +232,7 @@ async function start(hotData = {}) {
 
     if (running) {
       if (dropping) {
-        dropAcc += frame * HOLD_RATE;
+        if (performance.now() - (dropping.t || 0) > 220) dropAcc += frame * HOLD_RATE;
         while (dropAcc >= 1) { dropAcc--; game.drop(view.toField(dropping.x, dropping.y)[0]); }
       }
       acc += frame;

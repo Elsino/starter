@@ -36,6 +36,9 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
   sunken village and light shafts, a glow-mushroom cavern, an emerald geode with diamonds, a sapphire
   and amethyst geode, a sea of liquid iron and the blazing inner core, with shimmering water light
   and drifting glowing motes
+- Fast on phones: rock detail is baked once into a texture, the resolution adapts to the frame rate,
+  and the scene barely redraws behind the start screen
+- **Drop all** button releases every ball you have room for; every tap drops a ball, even overlapping taps
 - Floating coin numbers for ore, "BOOM!" for TNT, icons in the shop, an Earth cross-section on the start card
 - Ball physics written by hand: gravity, sub-steps (never skips a pixel), bounce off the surface normal
 - Balls **plow** through pixels they can break and bounce off ones they can't, so Damage upgrades turn bouncing into drilling

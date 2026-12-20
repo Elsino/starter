@@ -25,7 +25,7 @@ const VERT = /* glsl */`
 // side wall of the rock up-left of them, then its shadow, or nothing.
 const FRAG = /* glsl */`
   precision highp float; precision highp int; precision highp usampler2D;
-  uniform sampler2D map, mapL, mapR, mapU, mapD, mapUL, wearMap, palette, surf;
+  uniform sampler2D map, mapL, mapR, mapU, mapD, mapUL, wearMap, palette, surf, detailMap;
   uniform vec2 origin; uniform float time, detail;
   in vec2 vWorld; out vec4 outColor;
 
@@ -43,21 +43,6 @@ const FRAG = /* glsl */`
     return v;
   }
   float hash(vec2 p) { return float(pcg(uvec2(ivec2(floor(p)) + 65536)).x) * (1.0 / 4294967295.0); }
-  float vnoise(vec2 p) {
-    vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
-  }
-  float fbm(vec2 p) { return vnoise(p) * 0.55 + vnoise(p * 2.03 + 17.1) * 0.3 + vnoise(p * 4.1 + 41.7) * 0.15; }
-  vec2 voro(vec2 p) {
-    vec2 i = floor(p), f = fract(p); float d1 = 8.0, d2 = 8.0;
-    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-      vec2 g = vec2(x, y), o = vec2(hash(i + g), hash(i + g + 71.0));
-      float d = length(g + o - f);
-      if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
-    }
-    return vec2(d1, d2);
-  }
-
   // raw id (0..1) of a cell given in this chunk's local coordinates, reaching into neighbors
   float rawId(ivec2 c) {
     if (c.y < 0) {
@@ -73,19 +58,19 @@ const FRAG = /* glsl */`
   vec3 pal(float id) { return texelFetch(palette, ivec2(int(id), 0), 0).rgb; }
   bool emissive(float id) { return (id > 5.5 && id < 6.5) || (id > 29.5 && id < 30.5); }
 
-  // per-material surface height: the bumps that catch the light
-  float height(float id, vec2 c) {
-    if (id < 1.5) return vnoise(c * vec2(0.9, 0.14)) * 0.9;                                   // grass blades
-    if (id < 2.5) { vec2 v = voro(c / 5.0);                                                    // soil with round pebbles
-      return fbm(c * 0.12) * 0.8 + (1.0 - smoothstep(0.22, 0.42, v.x)) * step(0.72, hash(floor(c / 5.0) + 3.0)) * 0.9; }
-    if (id < 3.5) return sin(c.y * 0.5 + fbm(c * 0.03) * 7.0) * 0.45 + vnoise(c * 0.3) * 0.3; // layered clay
-    if (id < 4.5) { vec2 v = voro(c / 9.0); return smoothstep(0.0, 0.3, v.y - v.x) * 1.2 - v.x * 0.4; } // cobbles
-    if (id < 5.5) return fbm(c * 0.07) + (1.0 - smoothstep(0.0, 0.05, abs(vnoise(c * 0.025) - 0.5))) * 0.7; // veined rock
-    if (id < 6.5) return fbm(c * 0.05 + vec2(0.0, time * 0.3)) * 0.6;                          // molten iron
-    if (id > 9.5 && id < 12.5) { vec2 v = voro(c / 4.0); return 1.0 - v.x * 1.6; }           // faceted ore
-    if (id > 20.5 && id < 21.5) return mod(c.y, 5.0) < 1.0 ? 0.0 : 0.6;                       // crate planks
-    if (id > 29.5 && id < 30.5) return fbm(c * 0.06 + time * 0.2) * 0.5;                       // inner core
-    return fbm(c * 0.2) * 1.4;                                                                 // bedrock
+  // per-material surface detail, baked once into a 4×3 atlas of 256×256 tiles (see BAKE):
+  // r = height (bumps that catch the light), g = flow pattern, b = grain, a = tint
+  int tileOf(float id) {
+    if (id < 6.5) return int(id) - 1;              // grass, soil, clay, upper mantle, lower mantle, molten iron
+    if (id < 12.5) return 6;                       // ore
+    if (id < 21.5) return 7;                       // TNT
+    if (id < 30.5) return 8;                       // inner core
+    return 9;                                      // bedrock
+  }
+  vec4 det(int t, vec2 c) { return texelFetch(detailMap, ivec2(t % 4, t / 4) * 256 + ivec2(mod(c, 256.0)), 0); }
+  float height(int t, vec2 c) {
+    if (t == 7) return mod(c.y, 5.0) < 1.0 ? 0.0 : 0.6;   // crate planks
+    return det(t, c).r * 3.5 - 1.0;
   }
 
   vec3 depthGrade(vec3 c, float y) {
@@ -113,11 +98,12 @@ const FRAG = /* glsl */`
         gx += w * (solid(lc + ivec2(k, 0)) - solid(lc - ivec2(k, 0)));
         gy += w * (solid(lc + ivec2(0, k)) - solid(lc - ivec2(0, k)));
       }
-      float h0 = 0.0, bx = 0.0, by = 0.0;
+      int t = tileOf(id);
+      vec4 d0 = det(t, cell);
+      float h0 = height(t, cell), bx = 0.0, by = 0.0;
       if (detail > 0.0) {                       // fine bumps only when they are big enough to see
-        h0 = height(id, cell);
-        bx = (height(id, cell + vec2(1, 0)) - h0) * detail;
-        by = (height(id, cell + vec2(0, 1)) - h0) * detail;
+        bx = (height(t, cell + vec2(1, 0)) - h0) * detail;
+        by = (height(t, cell + vec2(0, 1)) - h0) * detail;
       }
       vec3 n = normalize(vec3(-(gx * 1.6 + bx * 0.9), -(gy * 1.6 + by * 0.9), 1.0));
       vec3 L = normalize(LIGHT);
@@ -125,14 +111,14 @@ const FRAG = /* glsl */`
       float shade = 0.45 + 0.96 * max(diff, 0.0);
 
       // surface color variety
-      c *= 0.86 + 0.24 * h0 * detail + 0.1 * (hash(cell) - 0.5);
-      if (id < 1.5) c = mix(c, vec3(0.62, 0.78, 0.3), 0.35 * hash(cell + 3.0));            // fresh grass
+      c *= 0.86 + 0.24 * h0 * detail + 0.1 * (d0.b - 0.5);
+      if (id < 1.5) c = mix(c, vec3(0.62, 0.78, 0.3), 0.35 * d0.a);                         // fresh grass
       bool glow = emissive(id);
       if (id > 5.5 && id < 6.5) {                                                             // flowing molten iron
-        float m = fbm(cell * 0.04 + vec2(time * 0.05, time * 0.12));
+        float m = det(5, cell + floor(vec2(time * 1.25, time * 3.0))).g;
         c = mix(vec3(0.36, 0.06, 0.02), vec3(1.0, 0.52, 0.12), smoothstep(0.35, 0.78, m));
       } else if (id > 29.5 && id < 30.5) {                                                    // white-hot core
-        float m = fbm(cell * 0.05 + time * 0.25);
+        float m = det(8, cell + floor(vec2(time * 5.0))).g;
         c = mix(vec3(1.0, 0.66, 0.18), vec3(1.0, 0.97, 0.82), smoothstep(0.3, 0.8, m));
       } else if (id > 20.5 && id < 21.5) {                                                    // TNT: striped, pulsing
         c *= mod(cell.y, 4.0) < 2.0 ? 1.0 : 0.72;
@@ -188,6 +174,58 @@ const FRAG = /* glsl */`
       return;
     }
     discard;
+  }`;
+
+// Bakes the per-material surface detail once (tileable 256×256 noise, so the terrain
+// shader only has to look it up instead of computing noise for every pixel, every frame).
+const BAKE_VERT = /* glsl */`void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+const BAKE_FRAG = /* glsl */`
+  precision highp float; precision highp int;
+  out vec4 outColor;
+  float hashI(vec2 i) {
+    uvec2 v = uvec2(ivec2(i) + 65536) * 1664525u + 1013904223u;
+    v.x += v.y * 1664525u; v.y += v.x * 1664525u; v ^= v >> 16u;
+    v.x += v.y * 1664525u; v.y += v.x * 1664525u; v ^= v >> 16u;
+    return float(v.x) * (1.0 / 4294967295.0);
+  }
+  // value noise that repeats every P lattice cells (so every 256 pixels when sampled at c * P / 256)
+  float vn(vec2 p, vec2 P) {
+    vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hashI(mod(i, P)), hashI(mod(i + vec2(1, 0), P)), u.x),
+               mix(hashI(mod(i + vec2(0, 1), P)), hashI(mod(i + vec2(1, 1), P)), u.x), u.y);
+  }
+  float fbm(vec2 c, float P) {
+    vec2 q = c / 256.0;
+    return vn(q * P, vec2(P)) * 0.55 + vn(q * P * 2.0 + 17.0, vec2(P * 2.0)) * 0.3 + vn(q * P * 4.0 + 41.0, vec2(P * 4.0)) * 0.15;
+  }
+  vec3 voro(vec2 c, float P) {             // nearest, second nearest, and a random value of the nearest cell
+    vec2 p = c / 256.0 * P, i = floor(p), f = fract(p);
+    float d1 = 8.0, d2 = 8.0, id = 0.0;
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+      vec2 g = vec2(x, y), k = mod(i + g, vec2(P));
+      vec2 o = vec2(hashI(k), hashI(k + vec2(0.0, 977.0)));
+      float d = length(g + o - f);
+      if (d < d1) { d2 = d1; d1 = d; id = hashI(k + vec2(313.0, 0.0)); } else if (d < d2) d2 = d;
+    }
+    return vec3(d1, d2, id);
+  }
+  void main() {
+    ivec2 fc = ivec2(gl_FragCoord.xy);
+    int t = fc.x / 256 + 4 * (fc.y / 256);
+    vec2 c = vec2(fc % 256);
+    float h = 0.0, g = 0.0;
+    if (t == 0) h = vn(c / 256.0 * vec2(230.0, 36.0), vec2(230.0, 36.0)) * 0.9;                       // grass blades
+    else if (t == 1) { vec3 v = voro(c, 51.0);                                                          // soil + pebbles
+      h = fbm(c, 31.0) * 0.8 + (1.0 - smoothstep(0.22, 0.42, v.x)) * step(0.72, v.z) * 0.9; }
+    else if (t == 2) h = sin(c.y * (6.2831853 * 20.0 / 256.0) + fbm(c, 8.0) * 7.0) * 0.45
+                       + vn(c / 256.0 * 77.0, vec2(77.0)) * 0.3;                                         // layered clay
+    else if (t == 3) { vec3 v = voro(c, 28.0); h = smoothstep(0.0, 0.3, v.y - v.x) * 1.2 - v.x * 0.4; } // cobbles
+    else if (t == 4) h = fbm(c, 18.0) + (1.0 - smoothstep(0.0, 0.05, abs(vn(c / 256.0 * 6.0, vec2(6.0)) - 0.5))) * 0.7; // veins
+    else if (t == 5) { h = fbm(c, 13.0) * 0.6; g = fbm(c, 10.0); }                                      // molten iron
+    else if (t == 6) { vec3 v = voro(c, 64.0); h = 1.0 - v.x * 1.6; }                                   // faceted ore
+    else if (t == 8) { h = fbm(c, 15.0) * 0.5; g = fbm(c, 13.0); }                                      // inner core
+    else if (t == 9) h = fbm(c, 51.0) * 1.4;                                                            // bedrock
+    outColor = vec4(clamp((h + 1.0) / 3.5, 0.0, 1.0), g, hashI(c + vec2(500.0, 0.0)), hashI(c + vec2(0.0, 900.0)));
   }`;
 
 // Balls: one quad per ball, drawn as a lit sphere with a soft shadow and a warm
@@ -262,8 +300,12 @@ export class View {
     this.game = game;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     // resolution adapts to the device: starts at the screen's own (max 2) and steps down if frames get slow
-    this.maxRatio = Math.min(window.devicePixelRatio || 1, 2);
-    this.renderer.setPixelRatio(this.maxRatio);
+    // (phones start lighter: their screens are dense and their GPUs smaller)
+    const phone = window.matchMedia?.('(pointer: coarse)').matches;
+    this.maxRatio = Math.min(window.devicePixelRatio || 1, phone ? 1.5 : 2);
+    this.minRatio = 0.5;
+    this.renderer.setPixelRatio(phone ? Math.min(this.maxRatio, 1) : this.maxRatio);
+    this.adaptive = true;
     this.perf = { t: 0, frames: 0, good: 0 };
     this.renderer.setClearColor(0x120c09);
     this.renderer.sortObjects = true;
@@ -286,6 +328,21 @@ export class View {
     palette.needsUpdate = true;
     this.time = { value: 0 };
     this.detail = { value: 1 };
+
+    // bake the surface detail atlas once
+    const detailRT = new THREE.WebGLRenderTarget(1024, 768, {
+      minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, generateMipmaps: false,
+    });
+    const bakeScene = new THREE.Scene();
+    const bakeQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3, vertexShader: BAKE_VERT, fragmentShader: BAKE_FRAG, depthTest: false, depthWrite: false,
+    }));
+    bakeQuad.frustumCulled = false;
+    bakeScene.add(bakeQuad);
+    this.renderer.setRenderTarget(detailRT);
+    this.renderer.render(bakeScene, this.camera);
+    this.renderer.setRenderTarget(null);
+    bakeQuad.geometry.dispose(); bakeQuad.material.dispose();
 
     // the ground line, so shadows never fall on the sky
     const surf = new Uint8Array(W);
@@ -320,6 +377,7 @@ export class View {
           mapD: { value: at(0, 1, () => rockTex) },
           mapUL: { value: at(-1, -1, (x, y) => (y < 0 ? airTex : rockTex)) },
           wearMap: { value: this.wearTex[ci] }, palette: { value: palette }, surf: { value: surfTex },
+          detailMap: { value: detailRT.texture },
           origin: { value: new THREE.Vector2(cx * CS, cy * CS) }, time: this.time, detail: this.detail,
         },
       });
@@ -492,7 +550,7 @@ export class View {
     const fps = p.frames / p.t, r = this.renderer.getPixelRatio();
     p.t = 0; p.frames = 0;
     let next = r;
-    if (fps < 40 && r > 0.6) { next = Math.max(0.6, r - 0.25); p.good = 0; }
+    if (fps < 40 && r > this.minRatio) { next = Math.max(this.minRatio, r - 0.25); p.good = 0; }
     else if (fps > 57) { if (++p.good >= 3 && r < this.maxRatio) { next = Math.min(this.maxRatio, r + 0.25); p.good = 0; } }
     else p.good = 0;
     if (next !== r) { this.renderer.setPixelRatio(next); this.renderer.setSize(this.w, this.h, false); }
@@ -501,7 +559,7 @@ export class View {
   sync(dt) {
     const g = this.game, f = g.field, b = g.balls;
     this.time.value += dt;
-    if (dt > 0) this.adapt(dt);
+    if (dt > 0 && this.adaptive) this.adapt(dt);
 
     // upload changed chunks (at most 24 per frame)
     let uploads = 0;
