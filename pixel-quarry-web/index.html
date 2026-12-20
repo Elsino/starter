@@ -19,6 +19,11 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Nunito,system
 h1,h2,.num,button{font-family:"Lilita One",Nunito,system-ui,sans-serif;font-weight:400}
 #stage{position:relative;overflow:hidden;background:#0d0806;border-right:3px solid var(--line)}
 #game{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
+#vignette{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 75% 70% at 50% 48%,transparent 55%,rgba(8,4,2,.5));box-shadow:inset 0 0 0 1px rgba(255,220,160,.06),inset 0 10px 30px rgba(0,0,0,.35)}
+.pop{position:absolute;left:0;top:0;pointer-events:none;opacity:0;font:20px "Lilita One",Nunito,sans-serif;color:#ffd34d;text-shadow:0 2px 0 #4a2a06,0 0 10px rgba(0,0,0,.6);white-space:nowrap;will-change:transform,opacity}
+.pop.ore10{color:#f2a866}.pop.ore11{color:#eef3fb}.pop.ore12{color:#ffd34d;font-size:24px}
+.pop.boom{color:#ff7a3c;font-size:32px;text-shadow:0 3px 0 #5a1606,0 0 16px rgba(255,140,40,.7)}
+.earth{width:150px;height:150px;margin:0 auto 6px;display:block;filter:drop-shadow(0 10px 24px rgba(0,0,0,.6))}
 #marker{position:absolute;top:0;left:0;width:2px;height:100%;margin-left:-1px;background:linear-gradient(var(--gold),transparent 40%);opacity:.55;pointer-events:none}
 
 /* top bar */
@@ -75,13 +80,16 @@ h1,h2,.num,button{font-family:"Lilita One",Nunito,system-ui,sans-serif;font-weig
 .stats b{color:var(--ink);font-family:"Lilita One",sans-serif;font-weight:400;font-size:18px}
 h2{margin:6px 0 8px;font-size:20px;color:var(--ink)}
 #shop{display:grid;gap:8px}
-.up{display:grid;grid-template-columns:1fr auto;grid-template-rows:auto auto;gap:0 8px;text-align:left;padding:9px 11px;border-radius:12px;border:2px solid var(--line);background:var(--panel2);color:var(--ink);cursor:pointer;min-height:54px}
+.up{box-shadow:inset 0 1px 0 rgba(255,220,160,.08),0 3px 0 rgba(0,0,0,.3);display:grid;grid-template-columns:auto 1fr auto;grid-template-rows:auto auto;gap:0 10px;text-align:left;padding:9px 11px;border-radius:12px;border:2px solid var(--line);background:linear-gradient(180deg,#33231a,#291b12);color:var(--ink);cursor:pointer;min-height:54px}
 .up:not(:disabled):hover{border-color:var(--gold);transform:translateY(-1px)}
 .up:focus-visible,#tools button:focus-visible,#startBtn:focus-visible{outline:3px solid var(--cyan);outline-offset:2px}
 .up-name{font-size:17px}
 .up-name em{font-style:normal;color:var(--mute);font-size:14px;margin-left:4px}
-.up-desc{grid-column:1;font:700 13px Nunito,sans-serif;color:var(--mute)}
-.up-cost{grid-row:1/3;grid-column:2;align-self:center;background:var(--gold);color:var(--gold-ink);border-radius:9px;padding:4px 9px;font-size:16px}
+.up-ico{grid-row:1/3;grid-column:1;align-self:center;width:34px;height:34px;padding:5px;border-radius:10px;background:linear-gradient(180deg,#3d2a1b,#2a1c12);color:var(--gold);box-shadow:inset 0 1px 0 rgba(255,220,160,.15),0 2px 0 rgba(0,0,0,.35)}
+.up:disabled .up-ico{color:var(--mute)}
+.up-name{grid-column:2}
+.up-desc{grid-column:2;font:700 13px Nunito,sans-serif;color:var(--mute)}
+.up-cost{grid-row:1/3;grid-column:3;align-self:center;background:var(--gold);color:var(--gold-ink);border-radius:9px;padding:4px 9px;font-size:16px}
 .up:disabled{cursor:default;opacity:.62}
 .up:disabled .up-cost{background:#4a3523;color:var(--mute)}
 .game-btns{display:flex;gap:8px;margin-top:14px}
@@ -129,6 +137,7 @@ h2{margin:6px 0 8px;font-size:20px;color:var(--ink)}
 <body>
 <main id="stage">
   <canvas id="game" aria-label="Pixel Quarry play field: click or tap to drop balls"></canvas>
+  <div id="vignette"></div>
   <div id="marker" hidden></div>
   <canvas id="ruler" aria-hidden="true"></canvas>
   <div id="bar">
@@ -172,6 +181,22 @@ h2{margin:6px 0 8px;font-size:20px;color:var(--ink)}
 </aside>
 <div id="overlay">
   <div class="card">
+    <svg class="earth" viewBox="0 0 200 200" role="img" aria-label="Cross-section of the Earth: crust, mantle, outer core and inner core, with a shaft dug to the center">
+      <defs>
+        <radialGradient id="eMantle" cx="40%" cy="35%"><stop offset="0" stop-color="#b0563a"/><stop offset="1" stop-color="#6b2a1c"/></radialGradient>
+        <radialGradient id="eOuter" cx="45%" cy="40%"><stop offset="0" stop-color="#ffb347"/><stop offset="1" stop-color="#e0661c"/></radialGradient>
+        <radialGradient id="eInner" cx="40%" cy="35%"><stop offset="0" stop-color="#fffbe6"/><stop offset="1" stop-color="#ffd24a"/></radialGradient>
+        <radialGradient id="eSea" cx="35%" cy="30%"><stop offset="0" stop-color="#7cc4f0"/><stop offset="1" stop-color="#2b6fc4"/></radialGradient>
+      </defs>
+      <circle cx="100" cy="100" r="92" fill="url(#eSea)"/>
+      <path d="M100 100L100 8A92 92 0 0 1 192 100Z" fill="#5b3a22"/>
+      <path d="M100 100L100 12A88 88 0 0 1 188 100Z" fill="url(#eMantle)"/>
+      <path d="M100 100L100 50A50 50 0 0 1 150 100Z" fill="url(#eOuter)"/>
+      <path d="M100 100L100 82.5A17.5 17.5 0 0 1 117.5 100Z" fill="url(#eInner)"/>
+      <path d="M30 60q16-10 26 2t24-4M24 120q20 6 30-6t30 10M60 160q14-8 30 2" stroke="#6fa35a" stroke-width="7" fill="none" stroke-linecap="round" opacity=".85"/>
+      <line x1="100" y1="8" x2="100" y2="100" stroke="#fff1d0" stroke-width="2.5" stroke-dasharray="5 4"/>
+      <circle cx="100" cy="100" r="5" fill="#fff1d0" stroke="#2a1606" stroke-width="2"/>
+    </svg>
     <h1>Pixel Quarry</h1>
     <p id="lead">6,371 km of rock between sea level and the center of the Earth. Drop bouncing balls, let them dig, and spend what you mine on bigger, harder, faster balls until you reach the core.</p>
     <button id="startBtn" type="button">Start digging</button>

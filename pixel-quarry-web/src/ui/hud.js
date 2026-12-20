@@ -6,6 +6,19 @@ import { fmt, fmtWhole, fmtKm } from './format.js';
 
 const $ = (id) => document.getElementById(id);
 
+// small line icons for the shop (24×24, drawn with currentColor)
+const ICONS = {
+  capacity: '<circle cx="7" cy="15" r="3.5"/><circle cx="17" cy="15" r="3.5"/><circle cx="12" cy="7" r="3.5"/>',
+  damage: '<path d="M12 2l2.2 6.3L21 9l-5.2 4.1L17.6 20 12 16.3 6.4 20l1.8-6.9L3 9l6.8-.7z"/>',
+  energy: '<path d="M13 2L5 14h6l-1 8 8-12h-6z"/>',
+  multi: '<circle cx="7" cy="6" r="3"/><circle cx="17" cy="6" r="3"/><path d="M7 12v8m-3-3l3 3 3-3M17 12v8m-3-3l3 3 3-3"/>',
+  size: '<circle cx="9" cy="13" r="7"/><circle cx="19.5" cy="6" r="2.5"/>',
+  bounce: '<path d="M2 20h20"/><path d="M3 6c2 0 3 14 5 14s3-9 5-9 3 9 5 9"/><circle cx="20" cy="15" r="2.4"/>',
+  auto: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10l2.1 2.1M4.9 19.1L7 17m10-10l2.1-2.1"/>',
+  oreluck: '<path d="M6 3h12l4 6-10 12L2 9z"/><path d="M2 9h20M9 3l3 18 3-18"/>',
+};
+const icon = (id) => `<svg class="up-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${ICONS[id] || ''}</svg>`;
+
 export class Hud {
   constructor(game, view, onBuy) {
     this.game = game; this.view = view;
@@ -16,6 +29,7 @@ export class Hud {
     // shop buttons, rendered once and updated in place
     $('shop').innerHTML = UPGRADES.map((u) => `
       <button class="up" id="up-${u.id}" type="button">
+        ${icon(u.id)}
         <span class="up-name">${u.name}<em id="lv-${u.id}"></em></span>
         <span class="up-desc" id="ds-${u.id}"></span>
         <span class="up-cost" id="co-${u.id}"></span>

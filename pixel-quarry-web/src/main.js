@@ -7,6 +7,7 @@ import { startAudio, frameSounds, buySound, boomSound, setMuted, isMuted } from 
 import { saveGame, loadGame, deleteSave, within } from './save/save.js';
 import { isOre, GOLD } from './core/materials.js';
 import { fmt } from './ui/format.js';
+import { Popups } from './ui/popups.js';
 
 async function start(hotData = {}) {
   const canvas = document.getElementById('game');
@@ -185,6 +186,12 @@ async function start(hotData = {}) {
 
   // ── main loop ──────────────────────────────────────────────────────────
   let running = false, acc = 0, last = performance.now();
+  const popups = new Popups(document.getElementById('stage'));
+  let popWait = 0;
+  const onScreen = (x, y) => {
+    const sx = (x - view.camX) * view.zoom + view.w / 2, sy = (y - view.camY) * view.zoom + view.h / 2;
+    return sx > 80 && sx < view.w - 10 && sy > 90 && sy < view.h - 10 ? [sx, sy] : null;
+  };
   const overlay = document.getElementById('overlay');
   document.getElementById('startBtn').addEventListener('click', () => {
     startAudio();
@@ -221,6 +228,25 @@ async function start(hotData = {}) {
     if (running) frameSounds(f.eventCount, ore);
     if (ore === GOLD) view.shake = Math.max(view.shake, 0.4);
     if (running && f.blastLog.length) boomSound(f.blastLog.length / 3);
+
+    // floating coin numbers for ore, BOOM for TNT
+    popWait -= frame;
+    if (running && popWait <= 0) {
+      for (let e = 0; e < f.eventCount; e++) {
+        const id = f.events[e * 3 + 2];
+        if (!isOre(id)) continue;
+        const p = onScreen(f.events[e * 3], f.events[e * 3 + 1]);
+        if (!p) continue;
+        const v = game.eco.value[id];
+        popups.spawn(p[0], p[1], '+' + (v >= 10 ? fmt(Math.round(v)) : v.toFixed(1)), 'ore' + id);
+        popWait = 0.09;
+        break;
+      }
+    }
+    for (let i = 0; running && i < f.blastLog.length && i < 9; i += 3) {
+      const p = onScreen(f.blastLog[i], f.blastLog[i + 1]);
+      if (p) popups.spawn(p[0], p[1], 'BOOM!', 'boom');
+    }
 
     updateLens();
     view.sync(frame);
