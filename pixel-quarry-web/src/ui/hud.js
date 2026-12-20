@@ -178,21 +178,28 @@ export class Hud {
       const [top, bot] = g.bandRows(g.floor), y0 = top * 16, y1 = (bot + 2) * 16;
       if (y1 < v.camY - hh - 40 || y0 > v.camY + hh + 40) { show(this.gateEl, false); return; }
       const fl = FLOORS[g.floor], nd = g.floorNeeds();
-      // the bar fills 70% from digging and 30% from the stability nodes
-      const k = 0.7 * Math.min(1, nd.pct / nd.quota) + 0.3 * (nd.nodes / nd.need);
-      key = 'f' + g.floor + ':' + Math.round(k * 400) + ':' + nd.nodes;
-      name = fl.gate >= 0 ? `${GATES[fl.gate].name} · locked` : `Floor ${g.floor + 1} · sealed`;
-      width = 100 * k; cls = 'floor';
-      const dug = nd.pct >= nd.quota ? `${Math.round(nd.quota * 100)}% dug out ✓` : `${Math.round(nd.pct * 100)}% of ${Math.round(nd.quota * 100)}% dug out`;
-      const nodes = nd.nodes >= nd.need ? `nodes ${nd.need}/${nd.need} ✓` : `break glowing nodes ${nd.nodes}/${nd.need}`;
-      txt = `${dug} · ${nodes} to ${fl.gate >= 0 ? 'unlock the gate' : 'break the seal'}`;
+      if (nd.armed) { // the seal is cracking open: now its health bar, like a gate's
+        const s = g.seals[g.floor], pc = Math.max(1, Math.ceil(nd.sealPct * 100));
+        key = 's' + g.floor + ':' + Math.round(nd.sealPct * 400);
+        name = `Break the seal  ${pc}%`; width = 100 * nd.sealPct; cls = 'seal';
+        txt = `Floor ${g.floor + 1} seal · ${fmt(s.hp)} / ${fmt(s.max)} · hit it with anything (laser ×2)`;
+      } else {
+        // the bar fills 70% from digging and 30% from the stability nodes
+        const k = 0.7 * (nd.quotaMet ? 1 : Math.min(1, nd.pct / nd.quota)) + 0.3 * (nd.nodes / nd.need);
+        key = 'f' + g.floor + ':' + Math.round(k * 400) + ':' + nd.nodes;
+        name = fl.gate >= 0 ? `${GATES[fl.gate].name} · locked` : `Floor ${g.floor + 1} · sealed`;
+        width = 100 * k; cls = 'floor';
+        const dug = nd.quotaMet ? `${Math.round(nd.quota * 100)}% dug out ✓` : `${Math.round(nd.pct * 100)}% of ${Math.round(nd.quota * 100)}% dug out`;
+        const nodes = nd.nodes >= nd.need ? `nodes ${nd.need}/${nd.need} ✓` : `break glowing nodes ${nd.nodes}/${nd.need}`;
+        txt = `${dug} · ${nodes} to ${fl.gate >= 0 ? 'unlock the gate' : 'crack the seal'}`;
+      }
     } else { show(this.gateEl, false); return; }
     show(this.gateEl, true);
     if (bumps && !this.sealTip) { // the first time a seal is hit, say what it needs
       this.sealTip = true;
       let seen = false;
       try { seen = localStorage.getItem('pq-tip-seal') === '1'; localStorage.setItem('pq-tip-seal', '1'); } catch { /* private mode */ }
-      if (!seen) this.toast('A sealed floor', 'It cannot be broken. Dig out part of the floor above and smash 2 of its 3 glowing stability nodes to open it', 7);
+      if (!seen) this.toast('A sealed floor', 'It cannot be damaged yet. Dig out part of the floor above and smash 2 of its 3 glowing stability nodes: then it cracks and you can break through it', 7);
     }
     // a ball rattling on the seal rings the bar at most every 0.6 s (restarting it every frame made it stutter)
     const now = performance.now();
@@ -203,6 +210,7 @@ export class Hud {
     if (key === this.gateKey) return;
     this.gateKey = key;
     this.gateEl.classList.toggle('floor', cls === 'floor');
+    this.gateEl.classList.toggle('seal', cls === 'seal');
     this.gateName.textContent = name;
     this.gateHp.style.width = width.toFixed(2) + '%';
     this.gateTxt.textContent = txt;

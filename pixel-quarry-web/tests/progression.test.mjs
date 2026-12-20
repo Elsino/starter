@@ -29,7 +29,12 @@ test('a floor needs the quota AND two nodes', () => {
   assert.equal(g.floor, 0, 'one node is not enough');
   g.field.breakBlock(g.nodes[0][1].bx, g.nodes[0][1].by, NODE);
   g.checkFloor();
-  assert.ok(g.floor >= 1, 'opens with two nodes');
+  // two nodes and the quota arm the seal: it does not open by itself, it has to be broken
+  assert.equal(g.floor, 0, 'the seal arms, the floor is not open yet');
+  assert.equal(g.field.block(60, FLOORS[0].row), SEAL, 'the seal is still there');
+  assert.ok(g.floorNeeds().armed, 'armed');
+  for (let i = 0; i < 100000 && g.floor === 0; i++) { g.field.hitBlock(60, FLOORS[0].row, 50); g.step(1 / 60); }
+  assert.ok(g.floor >= 1, 'breaking the armed seal opens the floor');
   assert.notEqual(g.field.block(60, FLOORS[0].row), SEAL, 'the seal is gone');
 });
 

@@ -298,6 +298,14 @@ export function gateSound() {
   later(500, () => [1047, 1319, 1568, 2093].forEach((f, i) => later(i * 80, () => blip('ore', f, 0.3, 'triangle', 0.18, 1))));
 }
 
+/** A seal cracking open (it can be broken now): a deep clang and a falling metallic ring. Always plays. */
+export function sealSound() {
+  if (!bus) return;
+  boomVoice(3, bus.boom);
+  [146, 196, 293].forEach((f, i) => later(i * 70, () => blip('boom', f, 0.9, 'square', 0.06, 0.94)));
+  later(180, () => [880, 659, 523].forEach((f, i) => later(i * 90, () => blip('ore', f, 0.35, 'triangle', 0.14, 0.97))));
+}
+
 /** A short sample of one channel, so you hear a slider's level while you set it. */
 export function preview(ch) {
   if (!bus) return;

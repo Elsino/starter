@@ -7,7 +7,7 @@ export const WATER = 15, LAVA = 16;           // liquids: they flow, balls pass 
 export const TNT = 21, CHEST = 22, CRYSTAL = 23;
 export const FOSSIL = 24;                     // holds a relic for the museum
 export const GATE = 25;                       // armoured slab between layers: one shared health pool
-export const SEAL = 26;                       // sealed floor: unbreakable until the floor above is opened up
+export const SEAL = 26;                       // sealed floor: unbreakable until it arms (floor above dug out), then one shared health pool
 export const NODE = 27;                       // stability node: break 2 of the 3 on a floor (plus a share of its rock) to open it
 export const CORE = 30;
 export const BEDROCK = 254;
@@ -121,6 +121,9 @@ export const floorQuota = (k) => (k < 4 ? 0.35 : k < 9 ? 0.4 : 0.45);
 // Stability nodes: three per floor, one in each third of the field, a few rows above the barrier.
 // Breaking two of them (and digging out the quota) opens the floor, so one straight shaft is never enough.
 export const NODES_PER_FLOOR = 3, NODES_NEEDED = 2;
+// Once a floor's quota and nodes are done its seal ARMS: like a boss gate, every hit on any of its blocks drains
+// one shared health pool of SEAL_POOL_MUL × the health of a block of the rock around it, and at zero it shatters.
+export const SEAL_POOL_MUL = 100;
 // Clearing more of a band than needed pays extra: a bonus at each of these shares.
 export const BAND_BONUS = [0.65, 0.9];
 /** The band a block row belongs to: 0 above the first floor, k between floor k-1 and floor k. */

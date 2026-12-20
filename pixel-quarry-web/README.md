@@ -31,11 +31,13 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
 - **Hits by depth**: the top rows break in one hit; health grows with depth and with the material
   (soil, clay, mantle rock, molten iron, core iron, ores), and deeper blocks pay more
 - **Floors**: sealed layers of black glass (with a glowing ward line) split the ground into floors, and the
-  boss gates count as floors too. A seal can't be broken: each floor holds **3 glowing stability nodes**.
+  boss gates count as floors too. A seal can't be damaged at first: each floor holds **3 glowing stability nodes**.
   Break 2 of them **and** dig out 35% of its rock (40% further down, 45% at the bottom; natural caves and
-  pockets do not count) and the seal shatters.
+  pockets do not count) and the seal **cracks open**: like a gate it becomes one shared health pool
+  (100 × the health of the rock around it) that every weapon can drain, the laser twice as fast. Break it and the
+  next floor opens. Once a floor's quota is reached it stays reached, even if rubble fills the floor again.
   Clearing 65% and 90% of a floor pays extra bonuses. A gate only starts taking damage once the floor above it
-  is open. The bar at the top shows how much is dug and how many nodes are broken
+  is open. The bar at the top shows how much is dug and how many nodes are broken, then the seal's health
 - **Speed counts**: hits do more damage the faster a ball moves (about ×1 at 300 px/s, up to ×2.5 near top
   speed), so a ball that falls a long way hits much harder; bombs blast harder the faster they land, and a
   falling drill slams its first strike in
@@ -236,7 +238,7 @@ tools/
   balance.mjs          a bot plays N minutes headless and prints the progress curve (--profile, --seed)
   balance-scenarios.mjs  every bot profile on several seeds, as a table
   weapon-bench.mjs     coins and blocks per weapon at the same level and depth
-tests/                 node:test tests (economy, progression, determinism, save snapshot)
+tests/                 node:test tests (economy, progression, breakable seals, liquids, determinism, save snapshot)
   build-single.mjs     bundles everything into dist/pixel-quarry.html
 ```
 

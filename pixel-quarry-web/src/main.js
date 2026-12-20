@@ -5,7 +5,7 @@ import { View } from './render/view.js';
 import { Hud } from './ui/hud.js';
 import { startAudio, frameSounds, buySound, boomSound, caveInSound, clickSound, setMuted, isMuted, suspendAudio, setMusicDepth, setMusicLayer, outputLevel,
   critSound, drillSound, bombDropSound, chestSound, crystalSound, comboSound, setLaserHum, laserWobble,
-  splitSound, splashSound, slideSound, critterSound, relicSound, goalSound, achievementSound, quakeSound, gateSound } from './audio/sfx.js';
+  splitSound, splashSound, slideSound, critterSound, relicSound, goalSound, achievementSound, quakeSound, gateSound, sealSound } from './audio/sfx.js';
 import { loadSettings, saveSettings, applyAudio, SettingsUI } from './ui/settings.js';
 import { saveGame, loadGame, deleteSave, within, exportSave, importSave, claimSaveLock } from './save/save.js';
 import { isOre, GOLD, DIAMOND, GATES, LAYERS, WORLD, layerAt, kmAt } from './core/materials.js';
@@ -688,7 +688,7 @@ async function start(hotData = {}) {
       } else if (n.type === 'floor') {
         hitStop = 0.05; log('floor_completed', { opened: n.floor, clearPercent: Math.round(100 * game.bandOpen(Math.max(0, game.floor - 1))) });
         gateSound(); buzz([40, 30, 80]);
-        hud.toast(`Floor ${n.floor} open!`, `The seal shatters · +${fmt(n.amount)} coins. Next: dig out the floor below and break 2 of its 3 glowing nodes`, 4);
+        hud.toast(`Floor ${n.floor} open!`, `The seal shatters · +${fmt(n.amount)} coins. Next: dig out the floor below, break 2 of its 3 glowing nodes, then break its seal`, 4);
         if (view.shakeOn) view.shake = Math.max(view.shake, 1.1);
         for (let k = 0; k < 4; k++) view.pulse(view.camX + (k - 1.5) * hw * 0.6, n.y, 90);
         if (view.particles) for (let k = 0; k < 6; k++) view.burst(view.camX + (k - 2.5) * hw * 0.35, n.y + 8, [0.55, 0.85, 1.0], 24);
@@ -719,6 +719,15 @@ async function start(hotData = {}) {
       } else if (n.type === 'cleared') {
         goalSound();
         hud.toast(`Floor ${n.floor}: ${n.pct}% cleared`, `Clean-up bonus +${fmt(n.amount)} coins`, 3);
+      } else if (n.type === 'sealArmed') {
+        log('seal_armed', { floor: n.floor });
+        sealSound(); buzz([30, 30, 60]);
+        let seen = false;
+        try { seen = localStorage.getItem('pq-tip-armed') === '1'; localStorage.setItem('pq-tip-armed', '1'); } catch { /* private mode */ }
+        hud.toast('The seal is cracking open!', seen ? `Floor ${n.floor}: break through it`
+          : 'Break through it: every hit anywhere on the seal wears it down (the laser twice as hard). The bar at the top shows what is left', seen ? 3 : 6);
+        if (view.shakeOn) view.shake = Math.max(view.shake, 0.5);
+        for (let k = 0; k < 3; k++) view.pulse(view.camX + (k - 1) * hw * 0.7, n.y + 8, 70);
       } else if (n.type === 'gateOpen') {
         goalSound(); buzz([30, 30, 60]);
         hud.toast(`${GATES[n.gate].name} unlocked`, 'Now break the gate with anything you have. The laser burns armour fastest', 4);

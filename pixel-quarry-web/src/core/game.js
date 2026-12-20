@@ -6,7 +6,7 @@ import { Generator } from './generator.js';
 import { Balls, BALL, BOMB, DRILL, BOMBLET, MAGNET, SPLIT } from './balls.js';
 import { Economy, WEAPONS } from './economy.js';
 import {
-  AIR, BEDROCK, CHEST, CRYSTAL, FOSSIL, GATES, GATE, SEAL, NODE, FLOORS, floorQuota, NODES_NEEDED, BAND_BONUS, HARDNESS, gateAtRow, STONE, DEEP, MAGMA, SOLID, LAVA, isOre, isFluid, blockHp, depthValue, kmAt, layerAt,
+  AIR, BEDROCK, CHEST, CRYSTAL, FOSSIL, GATES, GATE, SEAL, NODE, FLOORS, floorQuota, NODES_NEEDED, SEAL_POOL_MUL, BAND_BONUS, HARDNESS, gateAtRow, STONE, DEEP, MAGMA, SOLID, LAVA, isOre, isFluid, blockHp, depthValue, kmAt, layerAt,
 } from './materials.js';
 import { RELICS, relicLayer } from './progress.js';
 
@@ -63,6 +63,7 @@ export class Game {
     this.floorPct = 0;     // how much of the band above that floor is open, 0..1
     this.floorT = 0;
     this.nodes = this.gen.nodes; // stability nodes, per floor: [{ bx, by }]
+    this.seals = [];       // armed seals by floor index: { hp, max, wear } (a seal floor arms once its needs are met)
     this.cannons = [];     // launchers the player placed: { x, y, w (weapon), t (seconds to the next shot) }
   }
 
@@ -168,19 +169,57 @@ export class Game {
     return n;
   }
 
-  /** What floor k still needs: { pct, quota, nodes, need, ready }. */
+  /** True once band k has been dug out to its quota (latched: rubble that refills the band later can't take it away). */
+  quotaMet(k) { return !!(this.stats.quotaMet && this.stats.quotaMet[k]); }
+
+  /** What floor k still needs: { pct, quota, quotaMet, nodes, need, ready, armed, sealPct }.
+   *  ready: quota and nodes are done. armed: it is a seal that now has to be broken; sealPct: its health left, 0..1. */
   floorNeeds(k = this.floor) {
     const quota = floorQuota(k), nodes = this.nodesBroken(k), pct = k < FLOORS.length ? this.floorPct : 1;
-    return { pct, quota, nodes: Math.min(nodes, NODES_NEEDED), need: NODES_NEEDED, ready: pct >= quota && nodes >= NODES_NEEDED };
+    const met = pct >= quota || this.quotaMet(k), s = this.seals[k];
+    return {
+      pct, quota, quotaMet: met, nodes: Math.min(nodes, NODES_NEEDED), need: NODES_NEEDED, ready: met && nodes >= NODES_NEEDED,
+      armed: !!s && s.hp > 0, sealPct: s ? s.hp / s.max : 1,
+    };
   }
 
-  /** Checks the first sealed floor: opens it when enough of its band is dug out and two of its nodes are broken.
+  /** Health pool of the seal of floor k: SEAL_POOL_MUL × the health of a block of the rock around it. */
+  sealMax(k) {
+    const row = FLOORS[k].row;
+    return SEAL_POOL_MUL * blockHp(this.gen.hostAt(W / 2, row * BLOCK + BLOCK / 2), row * BLOCK);
+  }
+
+  /** The seal of floor k arms: from now on every hit on it drains its shared health pool. */
+  armSeal(k, hp = null, quiet = false) {
+    const fl = FLOORS[k], f = this.field, max = this.sealMax(k);
+    const s = (this.seals[k] = { hp: Math.max(1, Math.min(max, hp ?? max)), max, wear: -1 });
+    f.sealLive[fl.row] = true;
+    this.sealCracks(k);
+    if (!quiet) {
+      f.flashRow(fl.row);
+      this.notices.push({ type: 'sealArmed', x: W / 2, y: fl.row * BLOCK, floor: this.floorNumber(k), hp: s.hp });
+    }
+  }
+
+  /** Draws an armed seal's cracks: a hairline at once, wider as its health goes. Only when they change. */
+  sealCracks(k) {
+    const s = this.seals[k];
+    if (!s) return;
+    const w = Math.max(9, Math.min(250, Math.ceil(28 * (1 - Math.max(0, s.hp) / s.max)) * 9));
+    if (w !== s.wear) { s.wear = w; this.field.sealWear(FLOORS[k].row, w); }
+  }
+
+  /** Checks the first sealed floor. Once enough of its band is dug out and two of its nodes are broken, a gate
+   *  unlocks (and the next floor is checked), and a seal arms: it then has to be broken with weapons.
    *  Also pays the extra bonuses for clearing a band (the current one and the one just above it) further. */
   checkFloor() {
     while (this.floor < FLOORS.length) {
-      this.floorPct = this.bandOpen(this.floor);
-      this.bandBonus(this.floor, this.floorPct);
-      if (this.floorPct < floorQuota(this.floor) || this.nodesBroken(this.floor) < NODES_NEEDED) break;
+      const k = this.floor;
+      this.floorPct = this.bandOpen(k);
+      this.bandBonus(k, this.floorPct);
+      if (this.floorPct >= floorQuota(k) && !this.quotaMet(k)) (this.stats.quotaMet ||= {})[k] = true;
+      if (!this.quotaMet(k) || this.nodesBroken(k) < NODES_NEEDED) break;
+      if (FLOORS[k].gate < 0) { if (!this.seals[k]) this.armSeal(k); break; } // a seal opens only when it is broken
       this.openFloor(this.floor++);
     }
     if (this.floor >= FLOORS.length) this.floorPct = 1;
@@ -218,6 +257,9 @@ export class Game {
       const { mat, hp } = this.gen.generateChunk(best);
       this.field.setChunk(best, mat, hp);
       this.field.revealWaiting();
+      // an armed seal running through a chunk made just now gets its cracks too
+      const s = this.seals[this.floor], cy = (best / CX) | 0;
+      if (s && this.floor < FLOORS.length && FLOORS[this.floor].row >> 4 === cy) { s.wear = -1; this.sealCracks(this.floor); }
       if (now() - t0 > budgetMs) {
         for (let ci = 0; ci < CX * CY; ci++) if (!this.field.ready[ci]) left++;
         return left;
@@ -317,7 +359,7 @@ export class Game {
       if (id === AIR || id === BEDROCK) continue;
       const y = by * BLOCK + BLOCK / 2;
       // the laser is the tool for hard rock and armour: it hits harder the harder the block
-      const hard = id === GATE ? 2 : 1 + 0.25 * Math.max(0, HARDNESS[id] - 1);
+      const hard = id === GATE || (id === SEAL && f.sealLive[by]) ? 2 : 1 + 0.25 * Math.max(0, HARDNESS[id] - 1);
       const broke = f.hitBlock(bx, by, Math.max(1, Math.round(eco.damage * eco.laserPower * eco.mul * hard)));
       if (broke) eco.earn(eco.blockValue(broke, y));
     }
@@ -481,7 +523,7 @@ export class Game {
       // pick what to drill: mostly straight down, sometimes sideways to open a tunnel
       const by = Math.floor((r.y + 8) / BLOCK);
       let tx = bx, ty = by;
-      const wall = (id, y) => id === BEDROCK || id === SEAL || (id === GATE && !fd.gateOpen[gateAtRow(y)]);
+      const wall = (id, y) => id === BEDROCK || (id === SEAL && !fd.sealLive[y]) || (id === GATE && !fd.gateOpen[gateAtRow(y)]);
       if (this.rand() < 0.22 || wall(fd.block(bx, by), by)) { // robots that reach a sealed floor dig sideways along it
         if (wall(fd.block(bx + r.dir, by - 1), by - 1) || this.rand() < 0.15) r.dir = -r.dir;
         tx = bx + r.dir; ty = by - 1;
@@ -604,6 +646,16 @@ export class Game {
       }
     }
     gh.length = 0;
+    // hits on armed seals drain their pool the same way; at zero the seal shatters and the next floor opens
+    const sh = f.sealHits;
+    for (let i = 0; i < sh.length; i += 2) {
+      const k = this.floor, s = this.seals[k];
+      if (!s || s.hp <= 0 || k >= FLOORS.length || FLOORS[k].row !== sh[i]) continue;
+      s.hp -= sh[i + 1];
+      this.sealCracks(k);
+      if (s.hp <= 0) { s.hp = 0; this.openFloor(this.floor++); this.checkFloor(); }
+    }
+    sh.length = 0;
     // special blocks broken this step, and the combo
     const broken = f.eventCount - e0;
     for (let e = e0; e < f.eventCount; e++) {
@@ -656,9 +708,16 @@ export class Game {
       if (f.touched[ci] && f.ready[ci]) chunks.push({ ci, mat: f.mat[ci], hp: f.hp[ci], wear: f.wear[ci] });
     }
     return {
-      version: 2, seed: this.seed, time: this.time, wonAt: this.wonAt, eco: this.eco.toJSON(), mined: f.mined, deepest: f.deepest, weapon: this.weapon,
-      floor: this.floor, cannons: this.cannons.map((c) => ({ x: c.x, y: c.y, w: c.w })), gates: this.gates.map((g) => g.hp), stats: this.stats, goals: this.goals, income: this.income, income5: this.income5, bonus: this.bonus, active: [...f.active], chunks, seen: this.seenRuns(),
+      version: 3, seed: this.seed, time: this.time, wonAt: this.wonAt, eco: this.eco.toJSON(), mined: f.mined, deepest: f.deepest, weapon: this.weapon,
+      floor: this.floor, cannons: this.cannons.map((c) => ({ x: c.x, y: c.y, w: c.w })), gates: this.gates.map((g) => g.hp), seals: this.sealsSave(), stats: this.stats, goals: this.goals, income: this.income, income5: this.income5, bonus: this.bonus, active: [...f.active], chunks, seen: this.seenRuns(),
     };
+  }
+
+  /** Armed seals for the save: { floor index: health left }. */
+  sealsSave() {
+    const out = {};
+    this.seals.forEach((s, k) => { if (s && s.hp > 0 && k >= this.floor) out[k] = s.hp; });
+    return out;
   }
 
   restore(save) {
@@ -691,6 +750,10 @@ export class Game {
       this.field.touched[c.ci] = 1;
     }
     for (const k of save.active || []) this.field.active.add(k);
+    // an armed seal comes back with the health it had (a save from before seals could be broken arms on the next
+    // floor check if its floor is ready, at full health)
+    const sk = this.floor, sealHp = save.seals && save.seals[sk];
+    if (sk < FLOORS.length && FLOORS[sk].gate < 0 && typeof sealHp === 'number' && sealHp > 0) this.armSeal(sk, sealHp, true);
     // fog of war: as saved, or (an older save) lifted around every block that was dug out
     const f = this.field;
     f.seen.fill(0); f.seenCount = 0; f.seenWait.length = 0;

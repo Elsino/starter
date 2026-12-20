@@ -37,6 +37,8 @@ export class Field {
     this.moved = 0;            // blocks that fell or flowed this frame (for sound)
     this.gateOpen = [false, false, false]; // a boss gate only takes damage once the floor above it is cleared
     this.sealBumps = 0;        // hits on sealed floors and locked gates (the interface points at the floor's progress)
+    this.sealLive = {};        // seal rows (block row -> true) that are armed: their hits drain the seal's health pool
+    this.sealHits = [];        // hits on armed seals this step: row, damage, …
     // fog of war: blocks you have seen. Rock you haven't dug near stays dark, and what's inside it
     // (ore, chests, crystals, fossils, TNT, caves, water and lava) looks like plain rock
     this.seen = new Uint8Array(BW * BH);
@@ -368,6 +370,13 @@ export class Field {
     const id = m[(ly << SHIFT) | lx];
     if (id === AIR || id === BEDROCK || isFluid(id)) return 0;
     const bi = ((by & (BPC - 1)) << BPC_SHIFT) | (bx & (BPC - 1));
+    if (id === SEAL && this.sealLive[by]) { // an armed seal: like gate armour, the hit goes to its shared pool
+      this.sealHits.push(by, dmg);
+      const fl = this.flash[ci];
+      if (fl[bi] === 0) this.flashList.push(ci * 256 + bi);
+      fl[bi] = 255; this.markWear(ci);
+      return 0;
+    }
     if (id === SEAL || (id === GATE && !this.gateOpen[gateAtRow(by)])) { // sealed: it only flashes
       this.sealBumps++;
       // a soft pulse, and only once the last one has faded: balls rattling on it must not strobe the row
@@ -445,6 +454,29 @@ export class Field {
       if (this.block(bx, by) !== GATE) continue;
       const c = this.chunkOf(bx, by);
       this.wear[c.ci][c.bi] = w; this.markWear(c.ci);
+    }
+  }
+
+  /** An armed seal is a weak point, not a wall (robots dig into it, the laser burns it twice as hard). */
+  sealArmed(bx, by) { return !!this.sealLive[by] && this.block(bx, by) === SEAL; }
+
+  /** Shows how worn an armed seal is: the same cracks on every SEAL block of row `row` (SEAL never falls,
+   *  so this wear never counts as a weak support). */
+  sealWear(row, w) {
+    for (let bx = 0; bx < BW; bx++) {
+      if (this.block(bx, row) !== SEAL) continue;
+      const c = this.chunkOf(bx, row);
+      this.wear[c.ci][c.bi] = w; this.markWear(c.ci);
+    }
+  }
+
+  /** A seal arms: a crack flash runs along its whole row. */
+  flashRow(row) {
+    for (let bx = 0; bx < BW; bx++) {
+      if (this.block(bx, row) !== SEAL) continue;
+      const c = this.chunkOf(bx, row), fl = this.flash[c.ci];
+      if (fl[c.bi] === 0) this.flashList.push(c.ci * 256 + c.bi);
+      fl[c.bi] = 255; this.markWear(c.ci);
     }
   }
 

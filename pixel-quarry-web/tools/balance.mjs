@@ -26,9 +26,21 @@ const PREFER = {
 };
 const log = (...a) => { if (!quiet) console.log(...a); };
 
-/** The column of the current band with the most rock left; standing stability nodes are aimed at too. */
+/** The column of the current band with the most rock left; standing stability nodes are aimed at too.
+ *  Once the band's seal is armed, the column with the clearest path down to the seal. */
 function pickColumn(g) {
   const k = Math.min(g.floor, FLOORS.length);
+  if (k < FLOORS.length && g.seals[k] && g.seals[k].hp > 0 && !(profile === 'casual' && g.rand() < 0.4)) {
+    const [top, bot] = g.bandRows(k);
+    let best = 1e9, bx = 1;
+    for (let x = 1; x < BW - 1; x++) {
+      let solid = 0;
+      for (let y = top; y < bot; y++) if (SOLID[g.field.block(x, y)]) solid++;
+      const score = solid + g.rand() * 3;
+      if (score < best) { best = score; bx = x; }
+    }
+    return (bx + 0.5) * BLOCK;
+  }
   if (k < FLOORS.length && g.rand() < (profile === 'casual' ? 0.15 : 0.35)) {
     const standing = g.nodes[k].filter((n) => g.field.block(n.bx, n.by) === NODE);
     if (standing.length && g.nodesBroken(k) < 2) return (standing[(g.rand() * standing.length) | 0].bx + 0.5) * BLOCK;
@@ -69,7 +81,8 @@ log(`generated the field in ${Date.now() - t0} ms; profile ${profile}, seed ${se
 
 t0 = Date.now();
 let dropTimer = 0, column = W / 2, buys = 0, maxBalls = 0, idle = 0;
-const floors = [], gates = [];
+const floors = [], gates = [], sealArmToBreak = [];
+let armedAt = -1;
 const weaponUse = {};
 log('gate health', g.gates.map((x) => x.max));
 log('min  coins      mined   deepest  balls  floor  gates  income/s');
@@ -104,13 +117,15 @@ for (let step = 0, end = (minutes * 60) / DT; step < end && !g.wonAt; step++) {
   for (const n of g.notices) {
     const min = +(g.time / 60).toFixed(1);
     if (n.type === 'gate') { gates.push(min); log(`*** gate ${n.gate} broken at ${min} min`); }
+    if (n.type === 'sealArmed') { armedAt = g.time; log(`    seal of floor ${g.floor + 1} armed at ${min} min`); }
+    if (n.type === 'floor' && armedAt >= 0) { sealArmToBreak.push(Math.round(g.time - armedAt)); armedAt = -1; }
     if (n.type === 'floor' || n.type === 'gateOpen') { floors.push(min); log(`    floor ${g.floor} (${n.type}) open at ${min} min`); }
   }
   g.field.clearEvents(); g.balls.hitN = 0; g.balls.critN = 0; g.balls.sparkN = 0; g.notices.length = 0;
   maxBalls = Math.max(maxBalls, g.balls.n);
   if ((step + 1) % (60 / DT) === 0) {
     const nd = g.floorNeeds();
-    log(`${String((step + 1) * DT / 60).padStart(3)}  ${Math.round(g.eco.coins).toString().padStart(9)}  ${g.field.mined.toString().padStart(9)}  ${String(g.field.deepest).padStart(7)}  ${String(g.balls.n).padStart(5)}  ${g.floor}:${Math.round(nd.pct * 100)}%/${Math.round(nd.quota * 100)}% n${nd.nodes}  ${g.gates.map((x) => Math.round(100 * x.hp / x.max) + '%').join(' ')}  ${Math.round(g.income)}`);
+    log(`${String((step + 1) * DT / 60).padStart(3)}  ${Math.round(g.eco.coins).toString().padStart(9)}  ${g.field.mined.toString().padStart(9)}  ${String(g.field.deepest).padStart(7)}  ${String(g.balls.n).padStart(5)}  ${g.floor}:${Math.round(nd.pct * 100)}%/${Math.round(nd.quota * 100)}% n${nd.nodes}${nd.armed ? ` seal ${Math.round(nd.sealPct * 100)}%` : ''}  ${g.gates.map((x) => Math.round(100 * x.hp / x.max) + '%').join(' ')}  ${Math.round(g.income)}`);
   }
 }
 const secs = (Date.now() - t0) / 1000;
@@ -122,5 +137,5 @@ let worst = 0;
 for (let i = 1; i < times.length; i++) worst = Math.max(worst, times[i] - times[i - 1]);
 console.log(JSON.stringify({
   profile, seed, won: g.wonAt ? +(g.wonAt / 60).toFixed(1) : null, floors, gates, worstGap: +worst.toFixed(1),
-  mined: g.field.mined, upgrades: buys, spent: Math.round(g.eco.spent), uses: weaponUse, caveIns: g.stats.caveIns || 0,
+  mined: g.field.mined, upgrades: buys, spent: Math.round(g.eco.spent), uses: weaponUse, caveIns: g.stats.caveIns || 0, sealArmToBreakSec: sealArmToBreak,
 }));
