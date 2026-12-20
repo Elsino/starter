@@ -1,12 +1,12 @@
 // Boot: wires the game, the three.js view, the HTML interface and input together.
 import { DT, W, H } from './config.js';
-import { Game, CANNON_WEAPONS } from './core/game.js';
+import { Game, CANNON_WEAPONS, ACTIVE_SECS } from './core/game.js';
 import { View } from './render/view.js';
 import { Hud } from './ui/hud.js';
 import { startAudio, frameSounds, buySound, boomSound, caveInSound, clickSound, setMuted, isMuted, suspendAudio, setMusicDepth, setMusicLayer, outputLevel,
   critSound, drillSound, bombDropSound, chestSound, crystalSound, comboSound, setLaserHum, laserWobble,
   splitSound, splashSound, slideSound, critterSound, relicSound, goalSound, achievementSound, quakeSound, gateSound, sealSound,
-  creakSound, demolishSound } from './audio/sfx.js';
+  creakSound, demolishSound, tremorSound, clangSound, chimeSound } from './audio/sfx.js';
 import { loadSettings, saveSettings, applyAudio, SettingsUI } from './ui/settings.js';
 import { saveGame, loadGame, deleteSave, within, exportSave, importSave, claimSaveLock } from './save/save.js';
 import { isOre, GOLD, DIAMOND, GATES, LAYERS, WORLD, layerAt, kmAt } from './core/materials.js';
@@ -213,6 +213,9 @@ async function start(hotData = {}) {
   } else if (meta.world > 1) lead.textContent = `World ${meta.world}${ex ? `: ${ex.name}. ${ex.desc}` : ': a new map, with tougher rock that pays more.'} Your perks come with you.`;
 
   // ── input ──────────────────────────────────────────────────────────────
+  // any input means the player is here: tremors (the band's climax) only come while they are, never while idle
+  const markActive = () => { game.activeT = ACTIVE_SECS; };
+  for (const ev of ['pointerdown', 'keydown', 'wheel']) addEventListener(ev, markActive, { capture: true, passive: true });
   const pointers = new Map();
   let dropping = null; // { x } in screen space while the drop button is held
   let dropAcc = 0, pan = null, pinch = null, hover = null, lensAt = null;
@@ -496,7 +499,9 @@ async function start(hotData = {}) {
   let running = false, acc = 0, last = performance.now();
   const popups = new Popups(document.getElementById('stage'));
   const coinChip = document.getElementById('coinChip'), digHint = document.getElementById('digHint');
-  let popWait = 0, drillWait = 0, splitWait = 0, splashWait = 0, slideWait = 0, buzzWait = 0, caveWait = 0, creakWait = 0, lastMoved = 0;
+  let popWait = 0, drillWait = 0, splitWait = 0, splashWait = 0, slideWait = 0, buzzWait = 0, caveWait = 0, creakWait = 0, clangWait = 0, lastMoved = 0;
+  let buriedTold = false; // the 'cannon buried' toast shows once a session
+  const groansTip = () => hud.toast('The floor groans', 'Tremors until you break the seal: every so often the whole floor shakes, and rock that glows red gives way', 6);
   const onScreen = (x, y) => {
     const sx = (x - view.camX) * view.zoom + view.w / 2, sy = (y - view.camY) * view.zoom + view.h / 2;
     return sx > 80 && sx < view.w - 10 && sy > 90 && sy < view.h - 10 ? [sx, sy] : null;
@@ -650,7 +655,7 @@ async function start(hotData = {}) {
       if (f.moved > lastMoved && (slideWait -= frame) <= 0) { slideSound(); slideWait = 0.25; }
       lastMoved = f.moved;
     } else setLaserHum(false);
-    splitWait -= frame; splashWait -= frame; buzzWait -= frame; caveWait -= frame; creakWait -= frame;
+    splitWait -= frame; splashWait -= frame; buzzWait -= frame; caveWait -= frame; creakWait -= frame; clangWait -= frame;
     if ((ore === GOLD || ore === DIAMOND) && view.shakeOn) view.shake = Math.max(view.shake, 0.4);
     if (running && ore >= GOLD && buzzWait <= 0) { buzz(15); buzzWait = 0.3; }
     // chests, crystals, combos and everything new
@@ -705,6 +710,8 @@ async function start(hotData = {}) {
         log('node_broken', { nodeFloor: n.floor, broken: n.broken });
         crystalSound(); buzz([30, 20, 50]);
         if (p && settings.popups) popups.spawn(p[0], p[1], `Node ${Math.min(n.broken, n.need)}/${n.need}! +${fmt(n.amount)}`, 'node');
+        // the 2nd node starts the band's climax (said here unless the seal arms with it: then at the first tremor)
+        if (n.broken === n.need && n.floor === game.floor && !game.floorNeeds().ready && firstTip('pq-tip-groans')) groansTip();
         if (view.particles) view.burst(n.x, n.y, [0.3, 1.0, 0.85], 30);
         view.pulse(n.x, n.y, 60);
         if (view.shakeOn) view.shake = Math.max(view.shake, 0.5);
@@ -755,6 +762,32 @@ async function start(hotData = {}) {
           : 'Break through it: every hit anywhere on the seal wears it down (the laser twice as hard). The seal bar shows what is left', seen ? 3 : 6);
         if (view.shakeOn) view.shake = Math.max(view.shake, 0.5);
         for (let k = 0; k < 3; k++) view.pulse(view.camX + (k - 1) * hw * 0.7, n.y + 8, 70);
+      } else if (n.type === 'tremorWarn') {
+        // a tremor is coming: a rumble that swells for the warning (the HUD shows a pulsing TREMOR chip)
+        tremorSound('warn', n.secs || 2);
+        if (hud.toastTimer <= 0 && firstTip('pq-tip-groans')) groansTip();
+        if (buzzWait <= 0) { buzz(20); buzzWait = 0.3; }
+      } else if (n.type === 'tremor') {
+        log('tremor', { floor: n.floor });
+        tremorSound('hit'); buzz([40, 30, 80]); buzzWait = 0.3;
+        if (view.shakeOn) view.shake = Math.max(view.shake, 0.5);
+        for (let k = 0; k < 4; k++) view.pulse(view.camX + (k - 1.5) * hw * 0.6, view.camY + (k % 2 ? 0.3 : -0.3) * hh, 110);
+      } else if (n.type === 'sealHit') {
+        // a falling slab slammed into the armed seal (or an open gate): it hits the pool
+        if (clangWait <= 0) {
+          clangSound(); clangWait = 0.15;
+          // one popup for all the slab's blocks that hit this frame
+          const sum = game.notices.reduce((a, m) => a + (m.type === 'sealHit' ? m.amount : 0), 0);
+          if (p && settings.popups) popups.spawn(p[0], Math.max(110, p[1] - 14), `Impact −${fmt(sum)}`, 'demolish');
+        }
+        if (view.particles) view.burst(n.x, n.y, [1.0, 0.75, 0.45], 10);
+        if (view.shakeOn) view.shake = Math.max(view.shake, 0.3);
+      } else if (n.type === 'buried' || n.type === 'unburied') {
+        if (p || n.type === 'buried') chimeSound(n.type === 'unburied');
+        if (n.type === 'buried' && !buriedTold) { buriedTold = true; hud.toast('Cannon buried: dig it out', 'It holds fire while rock covers it, and starts again by itself once it is clear', 4); }
+      } else if (n.type === 'slabSplash') {
+        if (splashWait <= 0) { splashSound(false); splashWait = 0.12; }
+        if (view.particles) for (let k = 0; k < n.pts.length; k += 2) view.burst(n.pts[k], n.pts[k + 1] - 8, [0.55, 0.75, 1.0], 12, true);
       } else if (n.type === 'gateOpen') {
         goalSound(); buzz([30, 30, 60]);
         hud.toast(`${GATES[n.gate].name} unlocked`, 'Now break the gate with anything you have. The laser burns armour fastest', 4);

@@ -634,11 +634,11 @@ const BAKE_FRAG = /* glsl */`
 const BALL_VERT = /* glsl */`
   in vec4 aBall; in vec2 aVel;   // x, -y, radius, depth 0..1 / velocity (field units)
   uniform float minR;
-  out vec2 vQ; out float vDepth; out float vFar; out float vFlash; flat out int vKind;
+  out vec2 vQ; out float vDepth; out float vFar; out float vFlash; out float vAux; flat out int vKind;
   void main() {
     float r = max(aBall.z, minR);
     vFar = clamp(minR / max(aBall.z, 0.01) - 1.0, 0.0, 1.0);   // 1 when drawn at least twice its real size (zoomed far out)
-    vFlash = aVel.x;
+    vFlash = aVel.x; vAux = aVel.y;   // cannons: flash, buried (1)
     vec2 q = position.xy * 3.2;
     vQ = q; vKind = int(aBall.w); vDepth = fract(aBall.w);
     vec2 v = vec2(aVel.x, -aVel.y); float sp = length(v);
@@ -649,7 +649,7 @@ const BALL_VERT = /* glsl */`
   }`;
 const BALL_FRAG = /* glsl */`
   precision highp float;
-  in vec2 vQ; in float vDepth; in float vFar; in float vFlash; flat in int vKind; uniform float time; out vec4 outColor;
+  in vec2 vQ; in float vDepth; in float vFar; in float vFlash; in float vAux; flat in int vKind; uniform float time; out vec4 outColor;
   // colour that tells a kind apart at a glance: ball, bomb, drill, bomblet, magnet, splitter
   vec3 kindCol(int k) {
     return k == 1 || k == 3 ? vec3(1.0, 0.3, 0.18) : k == 2 ? vec3(0.35, 0.85, 1.0) : k == 4 ? vec3(1.0, 0.35, 0.55)
@@ -717,6 +717,20 @@ const BALL_FRAG = /* glsl */`
       c = mix(c, wc, (1.0 - smoothstep(0.08, 0.16, abs(vQ.y - 0.35))) * step(abs(vQ.x), 0.85));   // weapon colour band
       c = mix(c, vec3(0.06, 0.07, 0.1), smoothstep(-0.1, 0.0, sh));                         // outline
       float muzzle = exp(-length(vQ - vec2(0.0, -1.25)) * 3.0) * vFlash * 7.0;
+      if (vAux > 0.5) {                                   // buried: dim, no glow, and a pick that says 'dig me out'
+        c *= 0.45;
+        vec2 p = vQ - vec2(0.0, 0.2);
+        vec2 h0 = vec2(-0.5, -0.5), h1 = vec2(0.4, 0.4);                     // the handle
+        float hd = length(p - h0 - (h1 - h0) * clamp(dot(p - h0, h1 - h0) / dot(h1 - h0, h1 - h0), 0.0, 1.0)) - 0.08;
+        vec2 cc = p - vec2(-0.25, -0.25);                                    // the head: an arc across the handle's end
+        float hr = max(max(abs(length(cc) - 0.95) - 0.1, abs(dot(cc, vec2(0.7071, -0.7071))) - 0.6), -dot(cc, vec2(0.7071)));
+        float pick = min(hd, hr);
+        float pa = 1.0 - smoothstep(-aa, aa, pick);
+        vec3 pc = mix(vec3(1.0, 0.78, 0.35), vec3(0.75, 0.5, 0.25), step(hd, hr));
+        col = over(vec4(mix(vec3(0.05), pc, 1.0 - smoothstep(-0.07, 0.0, pick)), 1.0 - smoothstep(-aa, aa, pick - 0.07)), vec4(c, a));
+        if (col.a < 0.003) discard;
+        outColor = col; return;
+      }
       col = over(vec4(c, a), vec4(wc, (0.22 + 0.3 * vFar) * exp(-max(sh, 0.0) * 2.0) * (1.0 - smoothstep(2.4, 3.2, d))));
       col = over(vec4(vec3(1.0, 0.85, 0.5), clamp(muzzle, 0.0, 1.0)), col);
       if (col.a < 0.003) discard;
@@ -1385,7 +1399,7 @@ export class View {
     for (const r of g.bots) extra(r.x, r.y, 8, 6, 0.5);
     for (const c of g.cannons) {
       c.flash = Math.max(0, (c.flash || 0) - dt);
-      extra(c.x, c.y, 11, 9, CANNON_WEAPONS.indexOf(c.w) / 8, c.flash, 0);
+      extra(c.x, c.y, 11, 9, CANNON_WEAPONS.indexOf(c.w) / 8, c.buried ? 0 : c.flash, c.buried ? 1 : 0);
     }
     this.syncGuides(g);
     const seenAt = (x, y) => f.seen[Math.min(BH - 1, Math.max(0, (y / BLOCK) | 0)) * BW + Math.min(BW - 1, Math.max(0, (x / BLOCK) | 0))];

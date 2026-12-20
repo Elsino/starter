@@ -78,6 +78,11 @@ export class Field {
     this.loose = new Map();    // slab blocks falling right now: block index -> looseFlags (rows fallen, wild, controlled, cave-in id)
     this.caveSeq = 0;          // id of the last cave-in (8 bits): every slab block of one cave-in carries it
     this.landed = [];          // slabs that hit the ground this step: x, y
+    // the band's climax: slabs that fall 2+ rows onto an armed seal or an open gate hit its health pool
+    this.impacts = [];         // { kind: 'seal' | 'gate', row, gate, dmg, id (cave-in), x, y } (the game caps each cave-in's share)
+    this.splashed = new Set(); // cave-ins (eventId) whose slab already splashed into a liquid
+    this.splashAt = [];        // where a falling slab splashed into a liquid this step: x, y
+    this.tremorHit = new Set(); // blocks the last tremor pushed to FAIL: their cave-in is a tremor's doing
     this.steam = [];           // water that boiled away this step (lava, blasts): x, y
   }
 
@@ -285,10 +290,54 @@ export class Field {
     this.watchAdd(k);
   }
 
+  /** Shocks the rock in block rows by0..by1, columns bx0..bx1 (and where `inside(bx, by)` says so): every rock
+   *  block that could hang (open under it, or open beside it) gets `amt` more strain, at most `cap`, and is watched.
+   *  strainStep drops it again if it is not part of a structure. Weapons stop at SHOCK_CAP (254), so they ripen rock
+   *  but never bring it down; a tremor (cap FAIL) can, but only rock that was already glowing (GROAN - 35 or more). */
+  shockRect(bx0, by0, bx1, by1, amt, cap = STRAIN.SHOCK_CAP, inside = null) {
+    if (!(amt > 0)) return 0;
+    bx0 = Math.max(1, bx0); bx1 = Math.min(BW - 2, bx1); by0 = Math.max(0, by0); by1 = Math.min(BH - 1, by1);
+    const S = STRAIN, st = this.strain, last = cap >= S.FAIL;
+    let n = 0;
+    for (let by = by0; by <= by1; by++) for (let bx = bx0; bx <= bx1; bx++) {
+      if (inside && !inside(bx, by)) continue;
+      if (!this.ready[(by >> BPC_SHIFT) * CX + (bx >> BPC_SHIFT)] || !this.spanOf(bx, by)) continue;
+      // only rock that can hang: a ceiling (nothing under it) or a fin (open beside it). Rock open only above is
+      // a floor, which strainStep would reset at once anyway
+      if (!(by + 1 < BH && this.weak(bx, by + 1)) && !this.openAt(bx - 1, by) && !this.openAt(bx + 1, by)) continue;
+      const k = by * BW + bx, c = last && st[k] < S.GROAN - 35 ? S.SHOCK_CAP : cap;
+      const v = Math.min(c, st[k] + amt);
+      if (v > st[k]) st[k] = v;
+      if (last && v >= S.FAIL) this.tremorHit.add(k);
+      this.watchAdd(k);
+      n++;
+    }
+    return n;
+  }
+
+  /** A shock around pixel (cx, cy) reaching `rBlocks` blocks (a blast). */
+  shock(cx, cy, rBlocks, amt, cap = STRAIN.SHOCK_CAP) {
+    const bx = cx / BLOCK, by = cy / BLOCK, r2 = rBlocks * rBlocks;
+    return this.shockRect(Math.floor(bx - rBlocks), Math.floor(by - rBlocks), Math.floor(bx + rBlocks), Math.floor(by + rBlocks), amt, cap,
+      (x, y) => (x + 0.5 - bx) ** 2 + (y + 0.5 - by) ** 2 <= r2);
+  }
+
+  /** A shock through whole block rows [top, bot) (a node breaking, a tremor). */
+  shockRows(top, bot, amt, cap = STRAIN.SHOCK_CAP) { return this.shockRect(1, top, BW - 2, bot - 1, amt, cap); }
+
+  /** The cave-ins (eventIds) that still have slab blocks falling. */
+  liveCaveIns() {
+    const ids = new Set();
+    for (const v of this.loose.values()) ids.add(v & 255);
+    return ids;
+  }
+
   /** A structure gives way. A ceiling drops a slab (controlled: as wide as it must, one row thick; wild: wider and
    *  2-3 rows thick), a fin shatters into rubble above its base. The rock around takes on the load. */
   fail(s0, wild, warn = 0) {
     const id = (this.caveSeq = (this.caveSeq + 1) & 255), cells = [], shift = wild ? 80 : 40;
+    let tremor = false;   // brought down by a tremor (it was already glowing; the tremor had its own warning)
+    if (this.tremorHit.size) for (const c of s0.cells) if (this.tremorHit.delete(c)) tremor = true;
     if (s0.kind === CEILING) {
       const { a, b, r, w, cap, over } = s0;
       const F = Math.max(1, Math.min(16, w, over >= 2 ? w : w - cap + 2));
@@ -313,7 +362,7 @@ export class Field {
       for (let x = a; x <= b; x++) if (x < c0 || x >= c0 + fw) this.clearStrain(r * BW + x);
       for (const x of [c0 - 1, c0 + fw]) for (let y = r; y <= r + 2 && y < BH; y++) this.loadShift(y * BW + x, shift);
       for (const k of above) this.loadShift(k, shift);
-      this.drops.push({ x: (c0 + fw / 2) * BLOCK, y: r * BLOCK + BLOCK / 2, n: cells.length / 2, wild, fin: false, id, cells, warn });
+      this.drops.push({ x: (c0 + fw / 2) * BLOCK, y: r * BLOCK + BLOCK / 2, n: cells.length / 2, wild, fin: false, id, cells, warn, tremor });
     } else {
       // a fin keeps its base (as tall as it can stand) and shatters beyond it into rubble that spills into both
       // shafts: a 2-wide fin's halves to their own sides, a 1-wide fin's rows to alternate sides (where that is air).
@@ -340,7 +389,7 @@ export class Field {
         if (by >= top && by <= bot) this.loadShift(by * BW + x, shift);
         if (stands && top > 0) this.watchAdd((top - 1) * BW + x); // what the fin held up, if anything
       }
-      this.drops.push({ x: ((x0 + x1 + 1) / 2) * BLOCK, y: top * BLOCK + BLOCK / 2, n: cells.length / 2, wild, fin: true, id, cells, warn });
+      this.drops.push({ x: ((x0 + x1 + 1) / 2) * BLOCK, y: top * BLOCK + BLOCK / 2, n: cells.length / 2, wild, fin: true, id, cells, warn, tremor });
     }
   }
 
@@ -397,6 +446,7 @@ export class Field {
     const c = this.chunkOf(bx, by), m = this.mat[c.ci];
     const id = m[c.p];
     this.landed.push(bx * BLOCK + BLOCK / 2, by * BLOCK + BLOCK / 2);
+    this.impact(bx, by, id, looseFell(flags), flags & 255);
     if (FINDS[id]) return id; // keeps its id and health
     const rid = RUBBLE_OF[id] || RUBBLE;
     const rows = Math.min(BLOCK, H - c.y0);
@@ -405,6 +455,27 @@ export class Field {
     this.wear[c.ci][c.bi] = 0;
     this.touched[c.ci] = 1; this.markDirty(c.ci); this.markWear(c.ci);
     return rid;
+  }
+
+  /** A slab block of rock `id` that fell `fell` rows lands at (bx, by). On an armed seal or an open gate, after 2+
+   *  rows, it hits the health pool (0.5 x the rock's health x rows fallen, at most 6): f.impacts ({ kind, row, gate
+   *  index, dmg, id (cave-in), x, y }), which the game caps
+   *  at 15% of the pool per cave-in. A seal not armed yet or a locked gate only flashes; nodes, chests, TNT and
+   *  crystals take nothing. */
+  impact(bx, by, id, fell, eventId) {
+    if (by + 1 >= BH || fell < 2 || !SPAN[id]) return;
+    const below = this.block(bx, by + 1), row = by + 1;
+    if (below !== SEAL && below !== GATE) return;
+    const c = this.chunkOf(bx, row), fl = this.flash[c.ci];
+    const live = below === SEAL ? !!this.sealLive[row] : this.gateOpen[gateAtRow(row)];
+    if (!live) { // only a soft pulse
+      if (fl[c.bi] < 24) { if (fl[c.bi] === 0) this.flashList.push(c.ci * 256 + c.bi); fl[c.bi] = 70; this.markWear(c.ci); }
+      return;
+    }
+    if (fl[c.bi] === 0) this.flashList.push(c.ci * 256 + c.bi);
+    fl[c.bi] = 255; this.markWear(c.ci);
+    const dmg = Math.round(0.5 * blockHp(id, by * BLOCK + BLOCK / 2) * Math.min(6, fell));
+    if (dmg > 0) this.impacts.push({ kind: below === SEAL ? 'seal' : 'gate', row, gate: gateAtRow(row), dmg, id: eventId, x: bx * BLOCK + BLOCK / 2, y: row * BLOCK });
   }
 
   /** Lifts the fog around block (bx, by). An open block it uncovers (a cave, a pocket of water) lifts the fog
@@ -517,7 +588,14 @@ export class Field {
         if (!this.mat[this.chunkOf(bx, by).ci]) { this.loose.delete(k); continue; } // its rock is not there (yet): it stays put
         const below = by + 1 < BH ? this.block(bx, by + 1) : BEDROCK;
         if (below === AIR || isFluid(below)) {
-          this.swap(bx, by, bx, by + 1);
+          // the first block of a cave-in to fall into water or lava throws it about (once per cave-in)
+          const ev = slab & 255;
+          if (isFluid(below) && !this.splashed.has(ev)) {
+            this.splashed.add(ev);
+            this.splashAt.push(bx * BLOCK + BLOCK / 2, (by + 1) * BLOCK + BLOCK / 2);
+            this.swap(bx, by, bx, by + 1);
+            this.splashBlast(bx * BLOCK + BLOCK / 2, (by + 1) * BLOCK + BLOCK / 2, 24);
+          } else this.swap(bx, by, bx, by + 1);
           this.loose.delete(k); this.loose.set(k + BW, (slab & 1023) | (Math.min(63, looseFell(slab) + 1) << LOOSE_FELL));
           this.active.add(k + BW);
           this.moved++; this.wake(bx, by);
@@ -598,6 +676,8 @@ export class Field {
         }
       }
     }
+    // a cave-in whose slab has all landed can splash again the next time its id comes round
+    if (this.splashed.size) { const live = this.liveCaveIns(); for (const ev of this.splashed) if (!live.has(ev)) this.splashed.delete(ev); }
   }
 
   setChunk(ci, mat, hp, wear = new Uint8Array(BPC * BPC)) {
@@ -780,7 +860,10 @@ export class Field {
     }
   }
 
-  clearEvents() { this.eventCount = 0; this.blastLog.length = 0; this.drops.length = 0; this.creaks.length = 0; this.landed.length = 0; this.steam.length = 0; }
+  clearEvents() {
+    this.eventCount = 0; this.blastLog.length = 0; this.drops.length = 0; this.creaks.length = 0; this.landed.length = 0; this.steam.length = 0;
+    this.impacts.length = 0; this.splashAt.length = 0;
+  }
 }
 
 export { CS };

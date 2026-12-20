@@ -66,6 +66,19 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
   way to a stronger tint. Creaks and groans are heard from where they are (panned left or right, at half volume
   for rock you cannot see or that is off screen); a demolition cracks, clatters and pays with a gold popup, a
   wild cave-in rumbles with a red one
+- **The band's climax**: every band has a stability (shown next to the floor bar once 2 of its nodes are
+  broken): 1 while it is solid, lower as it is dug hollow past 30% and for each node broken. The lower it is, the
+  faster its rock strains (up to twice as fast). Breaking a node shudders its band (+40 strain to every ceiling and
+  fin in it). From the 2nd node until the seal (or the gate) breaks, **tremors** come every 18-48 s (more often
+  the less stable the band is), but only while you are playing (never while you are idle or away): a pulsing
+  TREMOR chip and a swelling rumble give 2 s of warning, then the band lurches (+35 strain everywhere in it), and
+  rock that was already glowing red can give way. Bombs and TNT shake the rock around them (out to 2.5x their
+  blast), the earthquake its whole patch (+120, the aftershock +60); these shocks stop just short of failing, so a
+  weapon ripens rock but a hit or a tremor has to bring it down. A slab that falls 2 or more rows onto an armed seal
+  or an open gate hits its health pool (at most 15% of it per cave-in) with a deep clang, while rubble lying on the
+  seal shields it from your balls. A slab that falls into water or lava throws it about. A cannon that rubble
+  covers is **buried**: it holds fire (drawn dim with a pick on it) and starts again by itself once it is dug out;
+  a buried robot digs itself out
 - **Liquids**: water and lava fall, slide and flow sideways; water with more water on top is pushed out, so
   pools level out and pour into any tunnel you open. Water on the surface only runs toward the nearest drop it
   can reach (up to 16 blocks along its row), or away from a taller column that pushes it along a flat tunnel,
@@ -257,7 +270,7 @@ tools/
   balance.mjs          a bot plays N minutes headless and prints the progress curve (--profile, --seed)
   balance-scenarios.mjs  every bot profile on several seeds, as a table
   weapon-bench.mjs     coins and blocks per weapon at the same level and depth
-tests/                 node:test tests (economy, progression, breakable seals, liquids, determinism, save snapshot)
+tests/                 node:test tests (economy, progression, breakable seals, liquids, rubble, strain, tremors and impacts, determinism, save snapshot)
   build-single.mjs     bundles everything into dist/pixel-quarry.html
 ```
 

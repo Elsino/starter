@@ -6,7 +6,7 @@ import { Generator } from './generator.js';
 import { Balls, BALL, BOMB, DRILL, BOMBLET, MAGNET, SPLIT } from './balls.js';
 import { Economy, WEAPONS } from './economy.js';
 import {
-  AIR, BEDROCK, CHEST, CRYSTAL, FOSSIL, GATES, GATE, SEAL, NODE, FLOORS, floorQuota, bandOfRow, NODES_NEEDED, SEAL_POOL_MUL, BAND_BONUS, HARDNESS, gateAtRow, STONE, DEEP, MAGMA, SOLID, LAVA, isOre, isFluid, blockHp, depthValue, kmAt, layerAt,
+  AIR, BEDROCK, CHEST, CRYSTAL, FOSSIL, GATES, GATE, SEAL, NODE, FLOORS, floorQuota, bandOfRow, NODES_NEEDED, NODES_PER_FLOOR, SEAL_POOL_MUL, BAND_BONUS, HARDNESS, gateAtRow, STONE, DEEP, MAGMA, SOLID, LAVA, STRAIN, isOre, isFluid, blockHp, depthValue, kmAt, layerAt,
 } from './materials.js';
 import { RELICS, relicLayer } from './progress.js';
 
@@ -17,6 +17,12 @@ const GATE_MAT = [STONE, DEEP, MAGMA];
 // so zooming out does not make it stronger)
 export const QUAKE_W = 720, QUAKE_H = 480;
 export const CANNON_WEAPONS = ['ball', 'drill', 'split', 'bomb', 'magnet'];
+// the band's climax: once 2 nodes of the floor are broken, tremors shake its band until its seal (or gate) breaks
+export const TREMOR_WARN = 2;        // seconds of warning before a tremor hits
+export const TREMOR_SHOCK = 35;      // strain a tremor adds to every structure of the band (it may be the last straw)
+export const NODE_SHOCK = 40;        // strain a node breaking adds to its band
+export const IMPACT_CAP = 0.15;      // share of a seal's or gate's pool one cave-in can knock off
+export const ACTIVE_SECS = 60;       // how long the player counts as active after an input (tremors only then)
 
 export class Game {
   /** opts: mods (economy modifiers), limit (seconds, for a daily challenge), startCoins */
@@ -64,14 +70,21 @@ export class Game {
     this.floorT = 0;
     this.nodes = this.gen.nodes; // stability nodes, per floor: [{ bx, by }]
     this.seals = [];       // armed seals by floor index: { hp, max, wear } (a seal floor arms once its needs are met)
-    this.cannons = [];     // launchers the player placed: { x, y, w (weapon), t (seconds to the next shot) }
+    this.cannons = [];     // launchers the player placed: { x, y, w (weapon), t (seconds to the next shot), buried }
+    this.cannonChk = 0;    // seconds to the next look at whether cannons are buried (2 Hz)
+    // the band's climax. stab[k]: how steady band k is, 1 (untouched) .. 0 (hollowed out, nodes broken); the
+    // interface sets activeT (seconds) on every input, and tremors only come while it is above 0
+    this.stab = [];
+    this.activeT = 0;
+    this.tremor = { band: -1, t: -1, warn: 0 }; // band shaking, seconds to the next tremor (-1: none due), warning left
+    this.impactDealt = new Map(); // cave-in id -> damage its slab has done to a seal or gate so far
     // cave-ins: how fast rock strains at (bx, by). Only the band being dug (and, at half speed, the one above it)
     // is measured; deeper rock strains faster; rock bolts slow it. 0 = not measured
     this.rowBand = Uint8Array.from({ length: BH }, (_, by) => bandOfRow(by));
     this.strainMul = (bx, by) => {
       const band = this.rowBand[by], k = this.floor, near = band === k ? 1 : band === k - 1 ? 0.5 : 0;
       if (!near) return 0;
-      const stab = 1; // band stability S_k (tremors, a later step): 1 = steady
+      const stab = this.stab[band] ?? 1; // band stability S_k: 1 = steady
       return near * (1 + 0.5 * by / BH) * (1 + (1 - stab)) * (1 - 0.06 * Math.min(8, this.eco.level.bolts || 0));
     };
   }
@@ -95,9 +108,21 @@ export class Game {
 
   /** Cannons reload and fire straight down; a shot costs what the weapon costs. */
   stepCannons(dt) {
-    const eco = this.eco, b = this.balls;
+    const eco = this.eco, b = this.balls, f = this.field;
     if (this.cannons.length > eco.cannons) this.cannons.length = eco.cannons;
+    // a cannon under rock (a cave-in, rubble) is buried: it holds fire until it is dug out. Looked at twice a second
+    if ((this.cannonChk -= dt) <= 0) {
+      this.cannonChk = 0.5;
+      for (const c of this.cannons) {
+        const bx = Math.floor(c.x / BLOCK), by = Math.floor(c.y / BLOCK), id = f.block(bx, by);
+        const buried = !!SOLID[id] || f.loose.has(by * BW + bx);
+        if (buried === !!c.buried) continue;
+        c.buried = buried;
+        this.notices.push({ type: buried ? 'buried' : 'unburied', x: c.x, y: c.y });
+      }
+    }
     for (const c of this.cannons) {
+      if (c.buried) continue;
       if ((c.t -= dt) > 0) continue;
       c.t = eco.cannonEvery;
       const w = eco.has(c.w) ? c.w : 'ball', cost = eco.costOf(w);
@@ -232,7 +257,81 @@ export class Game {
       this.openFloor(this.floor++);
     }
     if (this.floor >= FLOORS.length) this.floorPct = 1;
-    if (this.floor > 0) this.bandBonus(this.floor - 1, this.bandOpen(this.floor - 1));
+    let above = 1;
+    if (this.floor > 0) { above = this.bandOpen(this.floor - 1); this.bandBonus(this.floor - 1, above); }
+    // how steady the bands being dug are: hollowing a band out past 30% and breaking its nodes shakes it loose
+    if (this.floor < FLOORS.length) this.stab[this.floor] = this.stability(this.floor, this.floorPct);
+    if (this.floor > 0) this.stab[this.floor - 1] = this.stability(this.floor - 1, above);
+  }
+
+  /** Stability S of band k when `open` of it is dug out: clamp(1 - 1.6 x (open - 0.30) - 0.15 x nodes broken, 0, 1).
+   *  Below 1 its rock strains faster (up to 2x at 0), and tremors come more often. */
+  stability(k, open) {
+    const nodes = k < FLOORS.length ? Math.min(NODES_PER_FLOOR, this.nodesBroken(k)) : 0;
+    return Math.max(0, Math.min(1, 1 - 1.6 * Math.max(0, open - 0.3) - 0.15 * nodes));
+  }
+
+  /** The band tremors shake right now, or -1: the current floor's once 2 of its nodes are broken (until its seal
+   *  breaks), or the band above an unlocked boss gate that still stands. */
+  tremorBand() {
+    const k = this.floor;
+    if (k >= FLOORS.length) return -1;
+    if (this.nodesBroken(k) >= NODES_NEEDED) return k;
+    const j = k - 1;
+    if (j >= 0 && FLOORS[j].gate >= 0 && this.gates[FLOORS[j].gate].hp > 0) return j;
+    return -1;
+  }
+
+  /** Seconds between tremors in band k: (18 + 30 x S) x 0.8..1.2 (a steadier band shakes less often). */
+  tremorEvery(k) {
+    const S = (this.stab[k] = this.stability(k, this.bandOpen(k))); // as it is now (the floor check runs only twice a second)
+    return (18 + 30 * S) * (0.8 + 0.4 * this.rand());
+  }
+
+  /** Tremors: while a band is in its climax and the player is active, one comes every 18-48 s. Each is announced
+   *  TREMOR_WARN seconds ahead ('tremorWarn'), then shakes the whole band ('tremor'): every structure in it strains
+   *  TREMOR_SHOCK more, and rock that already glowed can give way. Never while idle (activeT 0) or offline. */
+  stepTremor(dt) {
+    const tr = this.tremor, band = this.tremorBand();
+    if (band !== tr.band) { tr.band = band; tr.t = -1; tr.warn = 0; }
+    if (band < 0) return;
+    if (tr.warn > 0) { // announced: it comes even if the player stops for a moment
+      if ((tr.warn -= dt) > 0) return;
+      tr.warn = 0;
+      const [top, bot] = this.bandRows(band), f = this.field;
+      f.tremorHit.clear();
+      f.shockRows(top, bot, TREMOR_SHOCK, STRAIN.FAIL);
+      this.stats.tremors = (this.stats.tremors || 0) + 1;
+      this.notices.push({ type: 'tremor', x: W / 2, y: ((top + bot) / 2) * BLOCK, band, floor: this.floorNumber(band) });
+      tr.t = this.tremorEvery(band);
+      return;
+    }
+    if (this.activeT <= 0) return;
+    if (tr.t < 0) { tr.t = this.tremorEvery(band); return; }
+    if ((tr.t -= dt) > 0) return;
+    tr.t = 0; tr.warn = TREMOR_WARN;
+    const [top, bot] = this.bandRows(band);
+    this.notices.push({ type: 'tremorWarn', x: W / 2, y: ((top + bot) / 2) * BLOCK, band, floor: this.floorNumber(band), secs: TREMOR_WARN });
+  }
+
+  /** Slab impacts on an armed seal or an open gate (f.impacts) become hits on its pool, at most IMPACT_CAP of the
+   *  pool per cave-in. A cave-in's tally is forgotten once all of its slab has landed. */
+  takeImpacts() {
+    const f = this.field, im = f.impacts, dealt = this.impactDealt;
+    for (const h of im) {
+      let pool = null;
+      if (h.kind === 'seal') { const k = this.floor; if (k < FLOORS.length && FLOORS[k].row === h.row) pool = this.seals[k]; }
+      else if (h.gate >= 0 && f.gateOpen[h.gate]) pool = this.gates[h.gate];
+      if (!pool || pool.hp <= 0) continue;
+      const done = dealt.get(h.id) || 0, dmg = Math.min(h.dmg, Math.floor(IMPACT_CAP * pool.max) - done);
+      if (dmg <= 0) continue;
+      dealt.set(h.id, done + dmg);
+      if (h.kind === 'seal') f.sealHits.push(h.row, dmg); else f.gateHits.push(h.gate, dmg);
+      this.stats.impact = (this.stats.impact || 0) + dmg;
+      this.notices.push({ type: 'sealHit', kind: h.kind, x: h.x, y: h.y, amount: dmg });
+    }
+    im.length = 0;
+    if (dealt.size) { const live = f.liveCaveIns(); for (const id of dealt.keys()) if (!live.has(id)) dealt.delete(id); }
   }
 
   /** Pays the clearing bonuses of band k that `pct` has reached and that were not paid yet. */
@@ -396,6 +495,8 @@ export class Game {
       if (broke) earned += eco.blockValue(broke, by * BLOCK + BLOCK / 2);
     }
     eco.earn(earned);
+    // the whole patch is shaken: rock that hangs there strains (+120, the aftershock +60), up to just short of failing
+    fd.shockRect(bx0, by0, bx1, by1, 120 * power);
     this.notices.push({ type: 'quake', x: (rect.x0 + rect.x1) / 2, y: (rect.y0 + rect.y1) / 2, amount: power });
     return 1;
   }
@@ -533,7 +634,9 @@ export class Game {
       const by = Math.floor((r.y + 8) / BLOCK);
       let tx = bx, ty = by;
       const wall = (id, y) => id === BEDROCK || (id === SEAL && !fd.sealLive[y]) || (id === GATE && !fd.gateOpen[gateAtRow(y)]);
-      if (this.rand() < 0.22 || wall(fd.block(bx, by), by)) { // robots that reach a sealed floor dig sideways along it
+      // buried (rubble fell on it): it digs itself out first
+      if (SOLID[fd.block(bx, by - 1)] && !wall(fd.block(bx, by - 1), by - 1)) ty = by - 1;
+      else if (this.rand() < 0.22 || wall(fd.block(bx, by), by)) { // robots that reach a sealed floor dig sideways along it
         if (wall(fd.block(bx + r.dir, by - 1), by - 1) || this.rand() < 0.15) r.dir = -r.dir;
         tx = bx + r.dir; ty = by - 1;
         if (!SOLID[fd.block(tx, ty)]) { r.x = Math.max(24, Math.min(W - 24, (tx + 0.5) * BLOCK)); continue; }
@@ -562,6 +665,7 @@ export class Game {
     if (this.over) return;
     this.time += dt;
     this.freeTimer += dt;
+    if (this.activeT > 0) this.activeT = Math.max(0, this.activeT - dt);
     const eco = this.eco, f = this.field;
     eco.mul = this.frenzy > 0 ? 2 : 1;
     if (this.frenzy > 0) this.frenzy = Math.max(0, this.frenzy - dt);
@@ -618,6 +722,8 @@ export class Game {
       f.strainStep(this.rand, this.strainMul, 80);
       this.caveIns();
       f.settle();
+      this.takeImpacts();
+      if (f.splashAt.length) { this.notices.push({ type: 'slabSplash', pts: f.splashAt.slice(0, 8) }); f.splashAt.length = 0; }
       if (f.landed.length) { this.notices.push({ type: 'rubble', pts: f.landed.slice(0, 24) }); f.landed.length = 0; }
       if (f.steam.length) { this.notices.push({ type: 'steam', pts: f.steam.slice(0, 30) }); this.stats.steam = (this.stats.steam || 0) + f.steam.length / 2; f.steam.length = 0; }
       this.stats.flowed += f.moved - m0;
@@ -631,6 +737,8 @@ export class Game {
       for (let i = 0; i < list.length; i += 4) {
         const power = list[i + 3] || (4 + eco.damage * 4) * eco.mul;
         f.explode(list[i], list[i + 1], list[i + 2], power, (id, y) => { earned += eco.blockValue(id, y); });
+        // the blast shakes the rock around it (2.5x as far): a bomb by its power, TNT always the same
+        f.shock(list[i], list[i + 1], 2.5 * list[i + 2] / BLOCK, 60 * (list[i + 3] ? Math.min(1.5, power / (4 + 4 * eco.damage)) : 1));
       }
       eco.earn(earned);
     }
@@ -672,6 +780,8 @@ export class Game {
         const v = Math.round(6 * eco.blockValue(STONE, y) * depthValue(y));
         this.payBonus(v);
         this.stats.nodes = (this.stats.nodes || 0) + 1;
+        // the band shudders: every structure in it strains a little more (never past SHOCK_CAP)
+        if (k >= 0) { const [top, bot] = this.bandRows(k); f.shockRows(top, bot, NODE_SHOCK); }
         this.notices.push({ type: 'node', x, y, amount: v, floor: k, broken: k >= 0 ? this.nodesBroken(k) : 0, need: NODES_NEEDED });
       }
       else if (id === CRYSTAL) { this.frenzy += eco.frenzyTime; this.stats.crystals++; this.notices.push({ type: 'crystal', x, y, amount: eco.frenzyTime }); }
@@ -703,6 +813,7 @@ export class Game {
     this.income5 += (d / dt - this.income5) * Math.min(1, dt / 300);
     if ((this.goalT = (this.goalT || 0) + dt) > 0.5) { this.goalT = 0; this.checkGoals(); }
     if ((this.floorT += dt) > 0.5) { this.floorT = 0; this.checkFloor(); }
+    this.stepTremor(dt);
     if (this.notices.length > 60) this.notices.splice(0, this.notices.length - 60);
   }
 
@@ -713,6 +824,7 @@ export class Game {
     const f = this.field, eco = this.eco, st = (this.stats.caveIns ||= { wild: 0, controlled: 0, fin: 0, ceiling: 0 });
     for (const d of f.drops) {
       st[d.wild ? 'wild' : 'controlled']++; st[d.fin ? 'fin' : 'ceiling']++;
+      if (d.tremor) st.tremor = (st.tremor || 0) + 1;
       let amount = 0;
       if (!d.wild) {
         let sum = 0;
@@ -723,7 +835,7 @@ export class Game {
         this.stats.bestCombo = Math.max(this.stats.bestCombo, this.combo);
         this.stats.runCombo = Math.max(this.stats.runCombo || 0, this.combo);
       }
-      this.notices.push({ type: 'cavein', x: d.x, y: d.y, n: d.n, wild: d.wild, kind: d.fin ? 'fin' : 'ceiling', amount, id: d.id });
+      this.notices.push({ type: 'cavein', x: d.x, y: d.y, n: d.n, wild: d.wild, kind: d.fin ? 'fin' : 'ceiling', amount, id: d.id, tremor: !!d.tremor });
     }
     f.drops.length = 0;
     const c = f.creaks;
@@ -739,7 +851,7 @@ export class Game {
     }
     return {
       version: 3, seed: this.seed, time: this.time, wonAt: this.wonAt, eco: this.eco.toJSON(), mined: f.mined, deepest: f.deepest, weapon: this.weapon,
-      floor: this.floor, cannons: this.cannons.map((c) => ({ x: c.x, y: c.y, w: c.w })), gates: this.gates.map((g) => g.hp), seals: this.sealsSave(), stats: this.stats, goals: this.goals, income: this.income, income5: this.income5, bonus: this.bonus, active: [...f.active], loose: [...f.loose], caveSeq: f.caveSeq,
+      floor: this.floor, cannons: this.cannons.map((c) => ({ x: c.x, y: c.y, w: c.w, ...(c.buried ? { b: 1 } : {}) })), tremor: { band: this.tremor.band, t: this.tremor.t, warn: this.tremor.warn }, gates: this.gates.map((g) => g.hp), seals: this.sealsSave(), stats: this.stats, goals: this.goals, income: this.income, income5: this.income5, bonus: this.bonus, active: [...f.active], loose: [...f.loose], caveSeq: f.caveSeq,
       strain: this.strainSave(), watch: [...f.watch], chunks, seen: this.seenRuns(),
     };
   }
@@ -785,7 +897,10 @@ export class Game {
       else { this.gen.openSeals.add(fl.row); this.field.openSeal(fl.row, true); } // chunks generated before the restore
     }
     this.floor = Math.min(upTo, FLOORS.length);
-    if (Array.isArray(save.cannons)) this.cannons = save.cannons.slice(0, 4).map((c) => ({ x: +c.x || 0, y: +c.y || 0, w: CANNON_WEAPONS.includes(c.w) ? c.w : 'ball', t: 1 }));
+    if (Array.isArray(save.cannons)) this.cannons = save.cannons.slice(0, 4).map((c) => ({ x: +c.x || 0, y: +c.y || 0, w: CANNON_WEAPONS.includes(c.w) ? c.w : 'ball', t: 1, buried: !!c.b }));
+    // the tremor clock of the band in its climax (older saves have none: it starts over)
+    const tr = save.tremor;
+    if (tr && Number.isInteger(tr.band) && Number.isFinite(tr.t) && Number.isFinite(tr.warn)) this.tremor = { band: tr.band, t: Math.min(60, tr.t), warn: Math.max(0, Math.min(TREMOR_WARN, tr.warn)) };
     for (const c of save.chunks || []) {
       this.field.setChunk(c.ci, c.mat, c.hp, c.wear);
       this.field.touched[c.ci] = 1;

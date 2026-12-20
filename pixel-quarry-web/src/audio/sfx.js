@@ -340,6 +340,52 @@ export function demolishSound(size = 1) {
   later(160, () => { blip('ore', 1319, 0.18, 'triangle', 0.18, 1); later(70, () => blip('ore', 1760, 0.24, 'triangle', 0.16, 1)); });
 }
 
+/** A tremor. 'warn': a low rumble that swells for `secs` (the warning before it hits); 'hit': the band lurches, a
+ *  heavy thud under a short grinding roar. */
+export function tremorSound(stage = 'hit', secs = 2) {
+  if (!bus) return;
+  const t = ctx.currentTime, warn = stage === 'warn', len = warn ? secs + 0.15 : 1.4;
+  const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * len), ctx.sampleRate), d = buf.getChannelData(0);
+  let lp = 0;
+  for (let i = 0; i < d.length; i++) {
+    const k = i / d.length;
+    // the warning swells smoothly; the hit starts at once and dies away
+    const env = warn ? k ** 1.6 * (1 - Math.max(0, (k - 0.93) / 0.07)) : Math.min(1, k * 30) * (1 - k) ** 1.8;
+    lp += ((Math.random() * 2 - 1) - lp) * (warn ? 0.05 : 0.1); d[i] = lp * env * 3.2;
+  }
+  const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  src.buffer = buf; f.type = 'lowpass';
+  if (warn) { f.frequency.setValueAtTime(90, t); f.frequency.exponentialRampToValueAtTime(320, t + len); }
+  else f.frequency.value = 380;
+  g.gain.value = warn ? 0.9 : 1.1;
+  src.connect(f).connect(g).connect(bus.boom); src.start(t);
+  tidy(src, f, g);
+  if (warn) { // a low tone rising under it
+    const o = ctx.createOscillator(), og = ctx.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(34, t); o.frequency.exponentialRampToValueAtTime(58, t + secs);
+    og.gain.setValueAtTime(0.0001, t); og.gain.exponentialRampToValueAtTime(0.3, t + secs); og.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(og).connect(bus.boom); o.start(t); o.stop(t + len + 0.05);
+    o.onended = () => { o.disconnect(); og.disconnect(); };
+  } else {
+    boomVoice(4, bus.boom);
+    blip('boom', 44, 1.1, 'sine', 0.45, 0.55);
+    for (let i = 0; i < 4; i++) later(120 + i * (90 + Math.random() * 60), () => crunch('dig', 0.3 * (1 - i / 5), (700 + Math.random() * 600) * vary()));
+  }
+}
+
+/** A falling slab slamming into an armed seal or an open gate: a deep clang. */
+export const clangSound = () => grouped('clang', 'boom', 1, (out) => {
+  const k = vary();
+  return [blip('boom', 98 * k, 0.7, 'square', 0.07, 0.9, out), blip('boom', 147 * k, 0.6, 'triangle', 0.12, 0.92, out), crunch('boom', 0.5, 1400 * k, out)];
+}, { win: 0.12, impact: false, ceil: 1.3 });
+
+/** A buried cannon dug out: a short bright chime (buried: a dull knock). */
+export function chimeSound(up = true) {
+  if (!bus) return;
+  if (!up) { crunch('ui', 0.3, 700); blip('ui', 180, 0.18, 'triangle', 0.12, 0.7); return; }
+  [784, 1175].forEach((f, i) => later(i * 80, () => blip('ui', f, 0.22, 'triangle', 0.12, 1)));
+}
+
 /** Armour giving way: a deep boom and ringing metal. Always plays, outside every limit. */
 export function gateSound() {
   if (!bus) return;

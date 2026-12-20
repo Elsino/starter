@@ -131,6 +131,7 @@ export class Hud {
     this.slow = 0;
     this.onLayer = null; // called with the layer when you first break into a new real layer
     this.gateEl = $('gateBar'); this.gateName = $('gateName'); this.gateHp = $('gateHp'); this.gateTxt = $('gateTxt');
+    this.chipsEl = $('gateChips'); this.stabChip = $('stabChip'); this.tremChip = $('tremChip'); this.chipsKey = '';
     this.goalsEl = $('goals'); this.goalsKey = '';
     this.dailyChip = $('dailyChip'); this.dailyLeft = $('dailyLeft');
   }
@@ -200,6 +201,9 @@ export class Hud {
       }
     } else { show(this.gateEl, false); return; }
     show(this.gateEl, true);
+    // the band's climax (2 nodes broken, until its seal or gate breaks): stability and the tremor clock
+    const tb = g.tremorBand(), band = gi >= 0 ? FLOORS.findIndex((x) => x.gate === gi) : g.floor;
+    this.drawChips(tb >= 0 && tb === band ? tb : -1);
     if (bumps && !this.sealTip) { // the first time a seal is hit, say what it needs
       this.sealTip = true;
       let seen = false;
@@ -219,6 +223,31 @@ export class Hud {
     this.gateName.textContent = name;
     this.gateHp.style.width = width.toFixed(2) + '%';
     this.gateTxt.textContent = txt;
+  }
+
+  /** The stability chip (green, amber, red) and the tremor chip (a pip filling up to the next tremor, its seconds;
+   *  a pulsing TREMOR! during the warning) of band k, or none (k < 0). Written only when what they say changes. */
+  drawChips(k) {
+    const g = this.game, tr = g.tremor;
+    let key = 'off', stab = 1, warn = false, secs = -1;
+    if (k >= 0) {
+      stab = g.stab[k] ?? 1; warn = tr.warn > 0; secs = tr.t >= 0 ? Math.ceil(tr.t) : -1;
+      // the interval being counted down (starts over after each tremor)
+      if (warn || secs < 0) this.tremSpan = 0; else if (secs > (this.tremSpan || 0)) this.tremSpan = secs;
+      key = `${Math.round(stab * 100)}:${warn}:${secs}`;
+    }
+    if (key === this.chipsKey) return;
+    this.chipsKey = key;
+    show(this.chipsEl, k >= 0);
+    this.gateEl.classList.toggle('chips', k >= 0);
+    if (k < 0) return;
+    const pc = Math.round(stab * 100);
+    this.stabChip.textContent = `Stability ${pc}%`;
+    this.stabChip.className = 'chip stab ' + (stab >= 0.6 ? 'good' : stab >= 0.3 ? 'mid' : 'bad');
+    this.stabChip.title = 'How steady this floor is: digging it hollow and breaking its nodes shakes it loose. Lower = rock strains faster and tremors come more often';
+    this.tremChip.className = 'chip trem' + (warn ? ' warn' : '');
+    this.tremChip.textContent = warn ? 'TREMOR!' : secs >= 0 ? `Tremor ${secs}s` : 'Tremors';
+    this.tremChip.style.setProperty('--k', secs >= 0 && this.tremSpan ? `${Math.round(100 * (1 - secs / this.tremSpan))}%` : '0%');
   }
 
   /** Redraws a band of minimap rows each frame (the whole map every ~0.4 s). */

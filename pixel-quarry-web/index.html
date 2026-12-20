@@ -155,6 +155,19 @@ body:not(.zen) #gateBar:not([hidden])~#toast{top:150px} /* a toast never covers 
 #gateBar.bump{animation:gbump .35s ease-out}
 @keyframes gbump{0%{box-shadow:0 0 0 0 rgba(140,220,255,.7),0 8px 24px rgba(0,0,0,.4)}100%{box-shadow:0 0 0 10px rgba(140,220,255,0),0 8px 24px rgba(0,0,0,.4)}}
 body.zen #gateBar{display:none!important}
+/* the band's climax: stability and the tremor clock, beside the floor bar's title */
+#gateChips{display:inline-flex;gap:5px;margin-left:8px;vertical-align:3px}
+#gateChips[hidden]{display:none}
+#gateChips .chip{font:800 11px/16px Nunito,sans-serif;font-style:normal;padding:0 7px;border-radius:9px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.2);white-space:nowrap;color:#cfd6e4}
+#gateChips .chip.good{color:#a6f5a8;border-color:rgba(120,240,140,.45)}
+#gateChips .chip.mid{color:#ffd27a;border-color:rgba(255,200,90,.5)}
+#gateChips .chip.bad{color:#ff9478;border-color:rgba(255,110,80,.6)}
+#gateChips .chip.trem::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px;vertical-align:0;background:conic-gradient(#ff8a5c var(--k,0%),rgba(255,255,255,.18) 0)}
+#gateChips .chip.trem.warn{color:#fff;background:#b8301c;border-color:#ff8a66;animation:tpulse .8s ease-in-out infinite alternate}
+#gateChips .chip.trem.warn::before{background:#ffd0a0}
+@keyframes tpulse{from{box-shadow:0 0 0 0 rgba(255,90,60,0)}to{box-shadow:0 0 9px 2px rgba(255,90,60,.65)}}
+body.calm #gateChips .chip.trem.warn{animation:none}
+body:not(.zen) #gateBar.chips:not([hidden])~#toast{top:170px} /* the chips can wrap onto a line of their own */
 /* goals */
 body.ui-scaled #bar,body.ui-scaled #tools,body.ui-scaled #weapons,body.ui-scaled #gateBar,body.ui-scaled #toast,body.ui-scaled #panel{zoom:var(--ui-scale)}
 .file-btn{display:inline-flex;align-items:center;padding:0 12px;cursor:pointer;font:inherit;border-left:2px solid var(--line)}
@@ -425,6 +438,8 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
   #gateBar{top:auto;bottom:66px;width:calc(100% - 80px);left:8px;transform:none;padding:5px 10px 6px}
   body:not(.zen) #gateBar:not([hidden])~#toast{top:auto;bottom:140px}
   #gateBar b{font-size:16px}#gateBar small{font-size:11px;line-height:1.2}
+  #gateChips{margin-left:5px;gap:3px}#gateChips .chip{font-size:10px;padding:0 5px}
+  body:not(.zen) #gateBar.chips:not([hidden])~#toast{top:auto;bottom:166px}
   #journalBtn{display:none!important}
   #toast b{font-size:19px}
 }
@@ -446,7 +461,7 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
     <div class="pill frz" id="frenzyChip" hidden title="Frenzy"><span class="sr">Frenzy</span><svg class="pi" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l5 7-5 13-5-13z"/><path d="M7 9h10"/></svg><span class="num" id="frenzy">×2</span></div>
     <div class="pill day" id="dailyChip" hidden title="Daily challenge: time left"><span class="sr">Daily, time left</span><svg class="pi" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 13V9.5M9.5 2.5h5"/></svg><span class="num" id="dailyLeft">10:00</span></div>
   </div>
-  <div id="gateBar" hidden><b id="gateName">Gate</b><div class="gmeter"><i id="gateHp"></i></div><small id="gateTxt"></small></div>
+  <div id="gateBar" hidden><b id="gateName">Gate</b><span id="gateChips" hidden><i class="chip stab" id="stabChip"></i><i class="chip trem" id="tremChip"></i></span><div class="gmeter"><i id="gateHp"></i></div><small id="gateTxt"></small></div>
   <div id="weapons" role="radiogroup" aria-label="Weapon"></div>
   <div id="lens" hidden><span id="lensZoom">×6</span></div>
   <div id="toast" hidden></div>
