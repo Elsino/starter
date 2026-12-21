@@ -438,10 +438,10 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
   #showUi{right:6px;top:6px}
   #toast{top:auto;bottom:70px}
   #gateBar{top:auto;bottom:66px;width:calc(100% - 80px);left:8px;transform:none;padding:5px 10px 6px}
-  body:not(.zen) #gateBar:not([hidden])~#toast{top:auto;bottom:140px}
+  body:not(.zen) #gateBar:not([hidden])~#toast{top:auto;bottom:160px} /* its line of text wraps to two on a narrow phone */
   #gateBar b{font-size:16px}#gateBar small{font-size:11px;line-height:1.2}
   #gateChips{margin-left:5px;gap:3px}#gateChips .chip{font-size:10px;padding:0 5px}
-  body:not(.zen) #gateBar.chips:not([hidden])~#toast{top:auto;bottom:166px}
+  body:not(.zen) #gateBar.chips:not([hidden])~#toast{top:auto;bottom:186px}
   #journalBtn{display:none!important}
   #toast b{font-size:19px}
 }
@@ -645,7 +645,9 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--cya
     <div class="sheet-body help">
       <p><b>1. Drop balls.</b> Click or tap the ground. Hold to keep dropping, or press <b>Drop all</b>. Each ball costs 2 coins; when you are broke you still get a free ball every few seconds.</p>
       <p><b>2. Dig.</b> The ground is made of blocks. The top rows break in one hit; deeper blocks take more hits and pay more. A ball that has fallen a long way hits harder, so drops from high up count. Copper, silver, gold and diamond pay much more. Red striped TNT blows a crater.</p>
-      <p><b>3. Clear each floor.</b> The ground is split into floors by sealed layers of black glass. A seal can't be damaged at first: dig out most of the floor above it, from wall to wall, and smash 2 of its 3 glowing stability nodes. Then the seal cracks open and becomes breakable: hit it with anything (the laser burns it twice as hard) until it shatters and opens the next floor. The floor bar shows how much of the floor is dug out, and then how much of the seal is left.</p>
+      <p><b>3. Clear each floor.</b> The ground is split into floors by sealed layers of black glass. A seal can't be damaged at first: dig out about a third of the floor above it (a little more further down) and smash 2 of its 3 glowing stability nodes. Then the seal cracks open and becomes breakable: hit it with anything (the laser burns it twice as hard) until it shatters and opens the next floor. The floor bar shows how much of the floor is dug out, and then how much of the seal is left.</p>
+      <p><b>Cave-ins.</b> Rock that hangs over too wide a gap, or a thin wall left between two shafts, starts to give. You can see it coming: a thin <b>amber line</b> where it creaks, then a <b>red line</b> and a slow red glow with grit trickling off when it groans (a red dot on the minimap). Hit groaning rock, or the rock just above it, and it comes down <b>under control</b>: a thin layer of loose rubble and a gold <b>Demolition bonus</b>. Leave it and it caves in <b>wild</b>: a thick slab of packed rubble fills your tunnels again, and pays nothing. Rubble is as tough as the rock it came from. Once you break 2 nodes the floor groans: <b>tremors</b> shake it every half minute or so (a pulsing TREMOR chip warns you 2 s ahead) until you break its seal, and rock glowing red gives way. A slab that falls onto a cracking seal hits it hard, but rubble lying on the seal shields it.</p>
+      <p><b>Shoring.</b> From floor 1, <b>pit props</b> (the timber button or <b>P</b>, then tap open space under rock) hold up a ceiling so it eases off. Tap a prop to pull it: the rock takes the load at once, and if it falls it pays as a demolition. Rock bolts and Demolition upgrades are in the Shoring group of the shop.</p>
       <p><b>Treasure.</b> Gold-banded <b>chests</b> are full of coins. Glowing violet <b>power crystals</b> start a frenzy: double damage for a while. Break many blocks quickly for a <b>combo</b> bonus.</p>
       <p><b>4. Weapons.</b> Pick a weapon on the weapon bar (or keys 1–7). <b>Drills</b> grind straight down and slam in hard after a long fall, <b>splitters</b> burst into a spray of balls on hard rock, <b>bombs</b> blow up on contact (harder the faster they land), the <b>laser</b> burns a column from the sky, <b>magnets</b> fly to ore and make it pay more, and the <b>earthquake</b> cracks every block on screen. Unlock them in the Upgrades panel; each has its own upgrades and a choice of two paths.</p>
       <p><b>5. Upgrade.</b> Damage makes every weapon stronger. <b>Cannons</b> are launchers you place anywhere (button or <b>C</b>, then tap): each one fires the weapon you had selected straight down, by itself. <b>Auto-miners</b> are little robots that dig by themselves, even while you are away.</p>

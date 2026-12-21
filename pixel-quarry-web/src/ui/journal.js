@@ -123,6 +123,9 @@ export class Journal {
       html += row('Gates broken', `${s.gates} / ${GATES.length}`) + row('Best combo', fmtWhole(s.bestCombo));
       html += row('Earthquakes', fmtWhole(s.quakes)) + row('Goals done', fmtWhole(s.goals));
       html += row('Coins a minute now', fmt(g.income * 60)) + row('Sand and water moved', fmt(s.flowed));
+      const ci = s.caveIns || {};
+      html += row('Cave-ins', fmtWhole((ci.wild || 0) + (ci.controlled || 0))) + row('Brought down under control', fmtWhole(ci.controlled || 0));
+      html += row('Demolition pay', fmt(s.demolition || 0)) + row('Tremors', fmtWhole(s.tremors || 0));
       html += '</div><h3 class="j-h">Layers reached</h3><div class="stat-grid">';
       for (const name of LAYER_NAMES) html += row(name, name in s.layers ? time(s.layers[name]) : '—');
       html += '</div><h3 class="j-h">All time, every world</h3><div class="stat-grid">';

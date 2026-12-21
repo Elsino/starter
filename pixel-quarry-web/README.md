@@ -37,7 +37,8 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
   (a quarter of the health of all the rock its band began with) that every weapon can drain, the laser twice as fast. Break it and the
   next floor opens. Once a floor's quota is reached it stays reached, even if rubble fills the floor again.
   Clearing 65% and 90% of a floor pays extra bonuses. A gate only starts taking damage once the floor above it
-  is open. The bar at the top shows how much is dug and how many nodes are broken, then the seal's health
+  is open. The floor bar (at the top, at the bottom on phones) shows how much is dug and how many nodes are broken,
+  then the seal's health ("Break the seal NN%")
 - **Speed counts**: hits do more damage the faster a ball moves (about ×1 at 300 px/s, up to ×2.5 near top
   speed), so a ball that falls a long way hits much harder; bombs blast harder the faster they land, and a
   falling drill slams its first strike in
@@ -224,6 +225,7 @@ Open http://localhost:8000. Edit any file in `src/` and refresh.
 | Click / hold | Use the selected weapon at the cursor |
 | 1–7 | Balls, drill, splitter, bomb, laser, magnet, earthquake |
 | C | Place cannons (then tap; tap a cannon to remove it) |
+| P | Shoring, from floor 1: tap open space under rock to stand a pit prop up; tap a prop to pull it |
 | J | Journal (goals, museum, stats, rebirth) |
 | H | Hide or show the interface |
 | Wheel | Zoom in/out where you point (up to ×10) |
@@ -256,6 +258,17 @@ and as the separate "Pixel Quarry (Classic)" artifact, so you can compare or go 
 - Offline earnings use a smoothed 5-minute income; sound voices are capped and grouped
 - A local play log (Settings, Gameplay, Export) for playtests; nothing is sent anywhere
 
+### Cave-ins and the breakable seal (December 2026)
+- Flicker: flying coins no longer resize the page (which blanked the canvas for a frame), resting water and lava
+  no longer jitter back and forth, seal and gate rows no longer strobe under rattling balls, camera shake is
+  smoother, lights fade instead of popping, and cave-in puffs are softer
+- Seals: after the quota and 2 nodes a seal no longer opens by itself; it cracks open and has to be broken like
+  a boss gate (one shared health bar, "Break the seal NN%")
+- Cave-ins are now a strain countdown you can see and hear (amber, then red), with fins, woken cave roofs,
+  controlled demolitions that pay, wild cave-ins that refill tunnels with tiered rubble, tremors from the 2nd node
+  until the seal breaks, slabs that hit the seal, buried cannons, and shoring (pit props, rock bolts, demolition
+  upgrades). The game before this round is at git commit `960f2b2`
+
 ## Code layout
 ```
 src/
@@ -282,8 +295,9 @@ tools/
   balance.mjs          a bot plays N minutes headless and prints the progress curve (--profile, --seed)
   balance-scenarios.mjs  every bot profile on several seeds, as a table
   weapon-bench.mjs     coins and blocks per weapon at the same level and depth
-tests/                 node:test tests (economy, progression, breakable seals, liquids, rubble, strain, tremors and impacts, determinism, save snapshot)
   build-single.mjs     bundles everything into dist/pixel-quarry.html
+tests/                 node:test tests (economy, progression, breakable seals, liquids, rubble, strain, strain visuals,
+                       tremors and impacts, pit props, determinism, save snapshot)
 ```
 
 ## Balancing
