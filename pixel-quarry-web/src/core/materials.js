@@ -74,12 +74,14 @@ export const SPAN = new Uint8Array(256);
 SPAN[GRASS] = 2; SPAN[TOPSOIL] = 2; SPAN[CLAY] = 3; SPAN[STONE] = 4; SPAN[DEEP] = 5; SPAN[MAGMA] = 4;
 /** Strain (0..255 per block) of rock that hangs over more than it can hold. It CREAKs at 90, GROANs at 170, is
  *  CRITical at 220 and fails at 255. Rates are per second: it grows BASE + SLOPE x (overload - 1), at most
- *  CAP_RATE (so CREAK to FAIL takes at least 2.75 s), and decays DECAY a second below CREAK (rock that has creaked
- *  does not heal). A hit on groaning rock adds TAP and tags it controlled for CTL_TICKS (20 Hz ticks). Shocks stop
- *  at SHOCK_CAP: they ripen a ceiling but never bring it down. */
+ *  CAP_RATE (so CREAK to FAIL takes at least 2.75 s); rock that holds (overload <= 1) eases off DECAY a second
+ *  (PROP_DECAY under a pit prop) and never fails. A hit on groaning rock, or on the rock up to REACH rows over it,
+ *  adds TAP and tags it controlled for CTL_TICKS (20 Hz ticks). Shocks stop at SHOCK_CAP: they ripen a ceiling but
+ *  never bring it down. HOLD scales what a ceiling can hold (its capacity in blocks of SPAN), FIN what a fin can.
+ *  The rubble of a wild cave-in is PACKED (x its tier's health), a demolition's LOOSE. */
 export const STRAIN = {
-  CREAK: 90, GROAN: 170, CRIT: 220, FAIL: 255, CAP_RATE: 60, BASE: 10, SLOPE: 35, DECAY: 25, PROP_DECAY: 40,
-  SHOCK_CAP: 254, TAP: 25, CTL_TICKS: 30, WARN: 2.75,
+  CREAK: 90, GROAN: 170, CRIT: 220, FAIL: 255, CAP_RATE: 60, BASE: 5, SLOPE: 20, DECAY: 25, PROP_DECAY: 40,
+  SHOCK_CAP: 254, TAP: 25, CTL_TICKS: 30, WARN: 2.75, REACH: 10, HOLD: 2, FIN: 0.85, PACKED: 2, LOOSE: 0.6,
 };
 /** 1 for anything a ball bounces off or a block can rest on. */
 export const SOLID = new Uint8Array(256).fill(1); SOLID[AIR] = 0; SOLID[WATER] = 0; SOLID[LAVA] = 0;
@@ -146,8 +148,8 @@ export const floorQuota = (k) => (k < 4 ? 0.35 : k < 9 ? 0.4 : 0.45);
 // Breaking two of them (and digging out the quota) opens the floor, so one straight shaft is never enough.
 export const NODES_PER_FLOOR = 3, NODES_NEEDED = 2;
 // Once a floor's quota and nodes are done its seal ARMS: like a boss gate, every hit on any of its blocks drains
-// one shared health pool of SEAL_POOL_MUL × the health of a block of the rock around it, and at zero it shatters.
-export const SEAL_POOL_MUL = 100;
+// one shared health pool of SEAL_SHARE x the health of all the rock its band began with, and at zero it shatters.
+export const SEAL_SHARE = 0.25;
 // Clearing more of a band than needed pays extra: a bonus at each of these shares.
 export const BAND_BONUS = [0.65, 0.9];
 /** The band a block row belongs to: 0 above the first floor, k between floor k-1 and floor k. */

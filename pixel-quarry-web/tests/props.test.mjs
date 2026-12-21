@@ -14,7 +14,7 @@ const X0 = 20, X1 = 100;
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 
 /** Band 1 is being played (floor 0 open, so props are unlocked); inside it a box walled in bedrock, solid stone from
- *  row R - 5 down, with an 8-wide gap (columns 50..57) dug out under row R, 3 rows tall. Everything there is seen. */
+ *  row R - 5 down, with a 12-wide gap (columns 50..61) dug out under row R, 3 rows tall. Everything there is seen. */
 function setup(seed = 5) {
   const g = newGame(seed);
   g.openFloor(0, true); g.floor = 1; g.eco.floor = 1;
@@ -24,8 +24,8 @@ function setup(seed = 5) {
     f.setBlock(x, y, wall ? BEDROCK : y >= R - 5 ? STONE : AIR, wall ? 65535 : y >= R - 5 ? 100 : 0);
   }
   f.active.clear(); f.loose.clear(); f.watch.clear(); f.strain.fill(0); f.creakAt.fill(0); f.stamp.fill(0); f.ctl.clear();
-  for (let y = R + 1; y <= R + 3; y++) for (const x of range(50, 57)) f.breakBlock(x, y, f.block(x, y));
-  for (let x = 45; x <= 62; x++) for (let y = R - 5; y <= R + 5; y++) f.seen[y * BW + x] = 1;
+  for (let y = R + 1; y <= R + 3; y++) for (const x of range(50, 61)) f.breakBlock(x, y, f.block(x, y));
+  for (let x = 45; x <= 72; x++) for (let y = R - 5; y <= R + 5; y++) f.seen[y * BW + x] = 1;
   g.notices.length = 0; f.clearEvents();
   return { g, f, R };
 }
@@ -39,7 +39,7 @@ function play(g, secs, until = () => false) {
 
 const at = (bx, by) => [(bx + 0.5) * BLOCK, (by + 0.5) * BLOCK];
 
-test('a propped 8-wide gap never fails, and its strain drains at 40/s', () => {
+test('a propped 12-wide gap never fails, and its strain drains at 40/s', () => {
   const { g, f, R } = setup();
   const k = R * BW + 52;
   play(g, 30, () => f.strain[k] >= STRAIN.GROAN + 20);
@@ -48,9 +48,9 @@ test('a propped 8-wide gap never fails, and its strain drains at 40/s', () => {
   assert.deepEqual(g.props, [{ bx: 54, top: R + 1, bot: R + 3 }], 'the prop fills the gap from its roof to its floor');
   for (let y = R + 1; y <= R + 3; y++) assert.equal(f.props[y * BW + 54], 1);
   assert.equal(f.weak(54, R + 1), false, 'rock over a prop is held');
-  // the 8-wide run is split in two by the prop: 4 + 3 wide, each within what stone spans
+  // the 12-wide run is split in two by the prop: 4 + 7 wide, each within what stone spans
   const left = f.classify(R * BW + 52), right = f.classify(R * BW + 56);
-  assert.deepEqual([left.a, left.b, right.a, right.b], [50, 53, 55, 57]);
+  assert.deepEqual([left.a, left.b, right.a, right.b], [50, 53, 55, 61]);
   assert.ok(left.over <= 1 && right.over <= 1, `held (${left.over}, ${right.over})`);
   play(g, 0.5);
   const v0 = f.strain[k];
@@ -60,7 +60,7 @@ test('a propped 8-wide gap never fails, and its strain drains at 40/s', () => {
   assert.ok(rate > 36 && rate < 44, `drains at about 40/s (${rate.toFixed(1)})`);
   const notes = play(g, 60);
   assert.ok(!notes.some((n) => n.type === 'cavein' && Math.abs(n.x - 54 * BLOCK) < 10 * BLOCK), 'no cave-in');
-  for (let x = 50; x <= 57; x++) { assert.equal(f.block(x, R), STONE); assert.equal(f.strain[R * BW + x], 0, `strain at ${x} is gone`); }
+  for (let x = 50; x <= 61; x++) { assert.equal(f.block(x, R), STONE); assert.equal(f.strain[R * BW + x], 0, `strain at ${x} is gone`); }
   assert.equal(g.props.length, 1, 'the prop still stands');
 });
 
@@ -137,15 +137,14 @@ test('placing: floor 1 first, seen open space only, height and count limits from
   assert.equal(g.toggleProp(...at(51, R + 2)), 'unseen');
   f.seen[(R + 2) * BW + 51] = 1;
   // a shaft 8 tall: too tall for a prop until the upgrade
-  for (let y = R - 4; y <= R; y++) f.breakBlock(60, y, STONE);
-  for (let y = R + 1; y <= R + 3; y++) f.breakBlock(60, y, STONE);
-  assert.equal(g.toggleProp(...at(60, R + 1)), 'tall');
+  for (let y = R - 4; y <= R + 3; y++) f.breakBlock(70, y, STONE);
+  assert.equal(g.toggleProp(...at(70, R + 1)), 'tall');
   assert.equal(g.eco.propHeight, 6);
   assert.equal(g.toggleProp(...at(52, R + 2)), 'placed');
   assert.equal(g.toggleProp(...at(56, R + 2)), 'full', 'one prop at level 0');
   g.eco.level.props = 4; g.eco.recompute();
   assert.equal(g.eco.props, 5); assert.equal(g.eco.propHeight, 8);
-  assert.equal(g.toggleProp(...at(60, R + 1)), 'placed', 'an 8-tall prop at level 4');
+  assert.equal(g.toggleProp(...at(70, R + 1)), 'placed', 'an 8-tall prop at level 4');
   assert.equal(g.props.at(-1).bot - g.props.at(-1).top + 1, 8);
   assert.equal(g.toggleProp(...at(56, R + 2)), 'placed');
 });

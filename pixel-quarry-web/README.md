@@ -34,7 +34,7 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
   boss gates count as floors too. A seal can't be damaged at first: each floor holds **3 glowing stability nodes**.
   Break 2 of them **and** dig out 35% of its rock (40% further down, 45% at the bottom; natural caves and
   pockets do not count) and the seal **cracks open**: like a gate it becomes one shared health pool
-  (100 × the health of the rock around it) that every weapon can drain, the laser twice as fast. Break it and the
+  (a quarter of the health of all the rock its band began with) that every weapon can drain, the laser twice as fast. Break it and the
   next floor opens. Once a floor's quota is reached it stays reached, even if rubble fills the floor again.
   Clearing 65% and 90% of a floor pays extra bonuses. A gate only starts taking damage once the floor above it
   is open. The bar at the top shows how much is dug and how many nodes are broken, then the seal's health
@@ -44,20 +44,24 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
 - **Fog of war**: rock you haven't dug near is dark, and the ore, chests, crystals, fossils, TNT, caves and
   pockets inside it look like plain rock until you dig within two blocks. Breaking into a cave shows all of it.
   Magnets sense hidden finds around them. Every new game is a new random world (`?seed=123` picks one)
-- **Cave-ins**: rock that hangs over more than it can hold fills a strain meter: it creaks at 90, groans at
-  170 and fails at 255, never sooner than 2.75 s after it first creaked, and rock that has creaked does not heal.
-  A ceiling held at both ends spans soil 2 blocks, clay 3, upper mantle 4, lower mantle 5, iron 4 (one end hanging
-  free: 2 or 3; both ends free: 1; one less next to water or lava); the more rock above it, the more it weighs.
-  A fin, a 1-2 wide wall with open shafts on both sides, stands about 1.5x that span tall per block of width,
-  and above that it shatters into rubble that spills into both shafts (at the top; a fin that hangs from the
-  rock above it breaks off at the bottom instead). Only the band you are digging
-  (and, at half speed, the one above it) strains, a little faster deeper down; a cave you break into is measured
-  from then on. Hit a groaning structure and it comes down under control: only as wide as it must, one row thick,
-  loose rubble (60% health), a Demolition bonus of 30% of the rock's value and the fallen blocks added to your
-  combo. Left alone it caves in wild: wider, 2-3 rows thick, packed rubble, no pay; the rock it rested on takes
-  on the load. Rubble keeps the toughness of the rock it came from: soil and clay rubble break in a hit, mantle
-  rubble takes 2, lower-mantle rubble 7 and iron slag 15 (about a third of the rock, and it pays less per hit
-  than the rock did). Ore, chests and other finds never fall (they hold rock up). Rubble heaps slide into
+- **Cave-ins** are a big part of digging: rock that hangs over more than it can hold fills a strain meter: it
+  creaks at 90, groans at 170 and fails at 255, never sooner than 2.75 s after it first creaked. It fills at
+  5/s plus 20/s for each 100% of overload (at most 60/s); rock that holds again (you filled the gap, or a prop
+  went in) eases off at 25/s and never falls. A ceiling under full rock (5 rows or more above it) held at both
+  ends spans soil 4 blocks, clay 6, upper mantle 8, lower mantle 10, iron 8; with one end hanging free, or a
+  tongue hanging from the rock above with both ends free, soil and clay 4, upper mantle 6, lower mantle 8, iron 6;
+  a bare bridge only 2; 2 less next to water or lava; with less rock on top it reaches a little further. A fin, a
+  1-2 wide wall with open shafts on both sides, stands about 0.85x the span of its rock tall per block of width
+  (soil and a 1-wide fin: 2 rows; lower mantle: 4), and above that it shatters into rubble that spills into both
+  shafts (at the top; a fin that hangs from the rock above it breaks off at the bottom instead). The band you are
+  digging strains, and so does the rock in the 6 rows over it (its roof, the seal included, at half speed), a little faster
+  deeper down; a cave you break into is measured from then on. Hit a groaning structure, or the rock up to 10 rows
+  over it, and it comes down under control: only as wide as it must, one row thick, loose rubble (60% of its
+  rubble's health), a Demolition bonus of 30% of the rock's value and the fallen blocks added to your combo. Left
+  alone it caves in wild: wider, 2-3 rows thick, packed rubble (twice its rubble's health, never more than the rock
+  it came from), no pay; the rock it rested on takes on the load. Rubble keeps the toughness of the rock it came
+  from: soil and clay rubble break in a hit, mantle rubble takes 2, lower-mantle rubble 7 and iron slag 15 (before
+  packing or loosening; it pays less per hit than the rock did). Ore, chests and other finds never fall (they hold rock up). Rubble heaps slide into
   slopes of about 45 to 60 degrees, steeper than sand.
   You see it coming: rock you have seen that creaks gets a thin amber line along the face that gives (the
   underside of a ceiling, the open sides of a fin) and a faint warm tint; once it groans the line turns red and
@@ -163,7 +167,7 @@ Design and full plan: [`../docs/PIXEL_QUARRY_PLAN.md`](../docs/PIXEL_QUARRY_PLAN
   glowing laser beams, chest and crystal bursts, a violet frenzy glow
 - **TNT blocks** (red, striped) blow round craters and can chain
 - 54 upgrades, free ball when broke; the balance bot (with weapons, clearing floor by floor) reaches the core
-  in about an hour
+  in 43-55 minutes, about 13% later than before cave-ins mattered
 - Midnight-glass HUD: just two pills at the top (a coin and your coins, a ball and balls in play; an
   hourglass shows when every ball is out, a small timer when you are out of coins), an icon toolbar and a
   weapon dock; a **slim see-through depth ruler** with layer labels and a gold tag for your deepest point;
@@ -289,11 +293,19 @@ node tools/balance.mjs 70     # 70 simulated minutes; the bot aims at the least-
 ```
 ```bash
 npm test                              # unit tests
-node tools/balance-scenarios.mjs 90 3 # 5 bot profiles x 3 seeds
+node tools/balance-scenarios.mjs 90 7,99,1234 # 5 bot profiles x 3 seeds, checked against the cave-in targets
+node tools/balance-scenarios.mjs --dir <folder>  # the same checks on saved balance.mjs JSON lines
 node tools/weapon-bench.mjs           # weapon efficiency
 ```
-Last scenario run (median minutes to the core): baseline 39, drill-heavy 31, bomb-heavy 37, auto 52, casual 50;
-every bot won, the longest gap between floors was 5 to 9 minutes.
+Last scenario run, seeds 7, 99 and 1234 (median minutes to the core): baseline 50, drill-heavy 32, bomb-heavy 47,
+auto 54, casual 59; every bot won and opened floor 1 within 2 minutes. Per 40 minutes the baseline bot sees 80-110
+cave-ins (about 40-50% of them brought down under control, 40-50% fins) and 16-25 tremors; every wild cave-in
+that was not a tremor's final straw glowed for at least 2.75 s first. The worst gap between floors is 7-10 minutes
+(casual and bomb runs up to 19 on seed 1234, where balls pile up in a flooded cave).
+The balance bot answers groaning rock in the band it digs: it aims there within 2 s half of the time (casual 15%,
+the auto player never; it stands its free pit props under groaning ceilings instead) and reports cave-ins (wild,
+controlled, fins, ceilings, woken by reveal), tremors, rubble mined, demolition share, buried cannon time, seal
+arm-to-break times, warning times and strain cost per tick in its JSON line.
 
 `balance.mjs` prints coins, blocks mined, deepest point and upgrade levels each minute. Change numbers in
 `src/core/economy.js` (`UPGRADES`, `recompute()`), block health and value in `src/core/materials.js` (`blockHp`, `depthValue`), then run it again.

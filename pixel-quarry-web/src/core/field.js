@@ -21,6 +21,10 @@ export const NONE = 0, CEILING = 1, FIN = 2;
 export const LOOSE_WILD = 1 << 9, LOOSE_CTL = 1 << 8, LOOSE_FELL = 10;
 export const looseFlags = (eventId, wild, ctl = false, fell = 0) =>
   (Math.min(63, fell) << LOOSE_FELL) | (wild ? LOOSE_WILD : 0) | (ctl ? LOOSE_CTL : 0) | (eventId & 255);
+/** Health of rubble `rid` at depth y from host rock `host`: a wild cave-in packs it (STRAIN.PACKED x the tier's
+ *  health, never more than the rock it came from), a demolition leaves it loose (STRAIN.LOOSE x). */
+export const rubbleHp = (host, rid, y, wild) => Math.max(1, Math.round(wild
+  ? Math.min(blockHp(host, y), blockHp(rid, y) * STRAIN.PACKED) : blockHp(rid, y) * STRAIN.LOOSE));
 /** Rows a slab block has fallen, from its field.loose value. */
 export const looseFell = (v) => v >>> LOOSE_FELL;
 
@@ -149,15 +153,20 @@ export class Field {
           if (id === WATER || id === LAVA) { wet = true; break; }
         }
       }
-      // an end hangs free when the block past it is open, falling or loose material; rock (or a find, a node, …) holds it
-      const free = (x) => { const id = this.block(x, r); return this.props[r * BW + x] ? 0 : id === AIR || isFluid(id) || FALLS[id] || this.loose.has(r * BW + x) ? 1 : 0; };
+      // an end hangs free when the block past it is open or falling; rock (or a find, a node, a prop, a heap of sand
+      // or rubble packed against it) holds it
+      const free = (x) => { const id = this.block(x, r); return this.props[r * BW + x] ? 0 : id === AIR || isFluid(id) || this.loose.has(r * BW + x) ? 1 : 0; };
       const ends = free(a - 1) + free(b + 1);
-      let cap = ends === 0 ? span : ends === 1 ? Math.max(2, Math.ceil(span / 2)) : 1;
-      if (wet) cap = Math.max(1, cap - 1);
       // the weight on it: rows of rock straight above its middle (at most 5)
       const mid = (a + b) >> 1;
       let o = 0;
       while (o < 5 && r - o - 1 >= 0 && this.spanOf(mid, r - o - 1)) o++;
+      // held at both ends: SPAN. One end free (a lip, a crater rim), or a tongue hanging from the rock above it:
+      // a cantilever, max(2, SPAN - 1). A bridge (both ends free, nothing on top): 1. Wet or hot: 1 less.
+      // Everything times STRAIN.HOLD
+      let cap = ends === 0 ? span : ends === 1 || o ? Math.max(2, span - 1) : 1;
+      if (wet) cap = Math.max(1, cap - 1);
+      cap *= STRAIN.HOLD;
       const w = b - a + 1;
       return { kind: CEILING, r, a, b, w, cap, over: (w * (0.75 + 0.05 * o)) / cap, cells };
     }
@@ -178,7 +187,7 @@ export class Field {
     while (bot - top + 1 < FIN_MAX && rowOk(bot + 1)) bot++;
     const cells = [];
     for (let y = top; y <= bot; y++) for (let x = x0; x <= x1; x++) { cells.push(y * BW + x); span = Math.min(span, this.spanOf(x, y)); }
-    const width = x1 - x0 + 1, h = bot - top + 1, cap = Math.round(1.5 * span * width);
+    const width = x1 - x0 + 1, h = bot - top + 1, cap = Math.round(STRAIN.FIN * span * width);
     return { kind: FIN, x0, x1, top, bot, h, cap, over: h / cap, cells };
   }
 
@@ -255,12 +264,12 @@ export class Field {
       }
       // time since it was last measured (one tick for a structure that was not followed just before)
       const v0 = v, el = (last && tick - last <= 20 ? tick - last : 1) * dt;
-      // rock that holds eases off below CREAK; once it creaked it stays as it is, unless a pit prop holds it (40/s)
+      // rock that holds (trimmed, propped, or only shaken by a blast) eases off, 25/s (40/s with a pit prop under
+      // it), and it never comes down: only rock that is over its span fails
       const prop = s0.over <= 1 && v > 0 && this.propped(s0);
       if (s0.over > 1) v += Math.min(S.CAP_RATE, (S.BASE + S.SLOPE * (s0.over - 1)) * m) * el;
-      else if (prop) v = Math.max(0, v - S.PROP_DECAY * el);
-      else if (v < S.CREAK) v = Math.max(0, v - S.DECAY * el);
-      v = Math.min(S.FAIL, v);
+      else v = Math.max(0, v - (prop ? S.PROP_DECAY : S.DECAY) * el);
+      v = Math.min(s0.over > 1 ? S.FAIL : S.SHOCK_CAP, v);
       if (v >= S.CREAK && !creak) creak = tick;
       // the warning floor: nothing caves in on its own sooner than WARN seconds after it first creaked
       if (v >= S.FAIL && !ctl && tick - creak < warnTicks) v = S.SHOCK_CAP;
@@ -284,8 +293,8 @@ export class Field {
         this.creaks.push(cx * BLOCK, cy * BLOCK + BLOCK / 2, lv, seen, fin ? 1 : 0);
       }
       if (v >= S.FAIL) { this.fail(s0, !ctl, (tick - creak) * dt); continue; }
-      // still something to follow: it is straining, or easing off below CREAK (creaked rock that holds stays as it is)
-      if (s0.over > 1 || (v > 0 && (v < S.CREAK || prop))) this.watch.add(k);
+      // still something to follow: it is straining, or easing off
+      if (s0.over > 1 || v > 0) this.watch.add(k);
     }
   }
 
@@ -401,7 +410,7 @@ export class Field {
         const side = x1 > x0 ? (x === x0 ? -1 : 1) : (y - top + id) & 1 ? 1 : -1;
         let tx = x;
         if (this.block(x + side, y) === AIR && !this.loose.has(y * BW + x + side)) { tx = x + side; this.setBlock(x, y, AIR, 0); }
-        this.setBlock(tx, y, rid, Math.max(1, Math.round(blockHp(rid, y * BLOCK + BLOCK / 2) * (wild ? 1 : 0.6))));
+        this.setBlock(tx, y, rid, rubbleHp(host, rid, y * BLOCK + BLOCK / 2, wild));
       }
       for (let y = y0; y <= y1; y++) for (let x = x0 - 1; x <= x1 + 1; x++) { this.wake(x, y); this.watchAround(x, y); }
       for (let y = top; y <= bot; y++) if (y < y0 || y > y1) for (let x = x0; x <= x1; x++) this.clearStrain(y * BW + x);
@@ -462,7 +471,7 @@ export class Field {
   }
 
   /** A falling slab block lands: rock shatters into the rubble of its own tier (clay rubble from clay, deep rubble
-   *  from deep rock, ...), at full health after a wild cave-in and 60% after a controlled one. A find riding along
+   *  from deep rock, ...), packed hard after a wild cave-in and loose after a controlled one (see rubbleHp). A find riding along
    *  (ore, chest, TNT, ...) lands whole. `flags` is its field.loose value. Returns what lies there now. */
   land(bx, by, flags = LOOSE_WILD) {
     const c = this.chunkOf(bx, by), m = this.mat[c.ci];
@@ -473,7 +482,7 @@ export class Field {
     const rid = RUBBLE_OF[id] || RUBBLE;
     const rows = Math.min(BLOCK, H - c.y0);
     for (let y = 0; y < rows; y++) m.fill(rid, c.p + (y << SHIFT), c.p + (y << SHIFT) + BLOCK);
-    this.hp[c.ci][c.bi] = Math.max(1, Math.round(blockHp(rid, by * BLOCK + BLOCK / 2) * (flags & LOOSE_WILD ? 1 : 0.6)));
+    this.hp[c.ci][c.bi] = rubbleHp(id, rid, by * BLOCK + BLOCK / 2, flags & LOOSE_WILD);
     this.wear[c.ci][c.bi] = 0;
     this.touched[c.ci] = 1; this.markDirty(c.ci); this.markWear(c.ci);
     return rid;
@@ -773,7 +782,12 @@ export class Field {
       return 0;
     }
     const h = this.hp[ci], wr = this.wear[ci];
-    if (this.strain[by * BW + bx] >= STRAIN.GROAN) this.tap(by * BW + bx); // hit while it groans: a controlled demolition
+    // a hit on groaning rock, or on the solid rock over it (up to STRAIN.REACH rows above it: balls come from above),
+    // brings it down controlled
+    for (let d = 0, k = by * BW + bx; d <= STRAIN.REACH && by + d < BH; d++, k += BW) {
+      if (this.strain[k] >= STRAIN.GROAN) { this.tap(k); break; }
+      if (d && !SPAN[this.block(bx, by + d)]) break;
+    }
     const left = h[bi] - dmg;
     this.touched[ci] = 1;
     this.markWear(ci);

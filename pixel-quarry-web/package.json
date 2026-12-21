@@ -9,7 +9,7 @@
     "balance": "node tools/balance.mjs 30",
     "build:single": "node tools/build-single.mjs",
     "test": "node --test \"tests/*.test.mjs\"",
-    "balance:all": "node tools/balance-scenarios.mjs 90 3",
+    "balance:all": "node tools/balance-scenarios.mjs 90 7,99,1234",
     "bench": "node tools/weapon-bench.mjs",
     "check": "esbuild src/main.js --bundle --format=esm --external:three --outfile=/dev/null"
   },

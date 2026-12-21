@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newGame, clear } from './helpers.mjs';
 import { Game } from '../src/core/game.js';
-import { FLOORS, NODE, SEAL, AIR, SEAL_POOL_MUL, blockHp } from '../src/core/materials.js';
+import { FLOORS, NODE, SEAL, AIR, SEAL_SHARE, blockHp } from '../src/core/materials.js';
 import { BLOCK, W } from '../src/config.js';
 
 const ROW = FLOORS[0].row;
@@ -19,7 +19,7 @@ function armed(seed) {
   return g;
 }
 
-test('an armed seal has a pool of SEAL_POOL_MUL x the host rock health and says so once', () => {
+test('an armed seal has a pool of SEAL_SHARE x the health of the rock its band began with, and says so once', () => {
   const g = newGame();
   const [top, bot] = g.bandRows(0);
   clear(g, top, bot);
@@ -27,7 +27,15 @@ test('an armed seal has a pool of SEAL_POOL_MUL x the host rock health and says 
   g.checkFloor();
   const s = g.seals[0];
   assert.ok(s, 'armed');
-  assert.equal(s.max, SEAL_POOL_MUL * blockHp(g.gen.hostAt(W / 2, ROW * BLOCK + 8), ROW * BLOCK));
+  // the band's rock as the world made it (caves and pockets left out), whatever has been dug since
+  let sum = 0;
+  const mask = g.bandMask(0);
+  for (let bx = 1, i = 0; bx < 124; bx++) {
+    const col = g.gen.column(bx * BLOCK).slice();
+    for (let by = Math.max(top, g.surfRow[bx]); by < bot; by++, i++) if (mask[i]) sum += blockHp(g.gen.blockAt(bx * BLOCK + 8, by * BLOCK + 8, col), by * BLOCK + 8);
+  }
+  assert.equal(g.bandHp(0), sum);
+  assert.equal(s.max, Math.round(SEAL_SHARE * sum));
   assert.equal(s.hp, s.max);
   assert.equal(g.notices.filter((n) => n.type === 'sealArmed').length, 1);
   g.checkFloor(); g.checkFloor();

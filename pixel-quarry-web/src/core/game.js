@@ -6,7 +6,7 @@ import { Generator } from './generator.js';
 import { Balls, BALL, BOMB, DRILL, BOMBLET, MAGNET, SPLIT } from './balls.js';
 import { Economy, WEAPONS } from './economy.js';
 import {
-  AIR, BEDROCK, CHEST, CRYSTAL, FOSSIL, GATES, GATE, SEAL, NODE, FLOORS, floorQuota, bandOfRow, NODES_NEEDED, NODES_PER_FLOOR, SEAL_POOL_MUL, BAND_BONUS, HARDNESS, gateAtRow, STONE, DEEP, MAGMA, SOLID, LAVA, STRAIN, isOre, isFluid, blockHp, depthValue, kmAt, layerAt,
+  AIR, BEDROCK, CHEST, CRYSTAL, FOSSIL, GATES, GATE, SEAL, NODE, FLOORS, floorQuota, bandOfRow, NODES_NEEDED, NODES_PER_FLOOR, SEAL_SHARE, BAND_BONUS, HARDNESS, gateAtRow, STONE, DEEP, MAGMA, SOLID, LAVA, STRAIN, isOre, isFluid, blockHp, depthValue, kmAt, layerAt,
 } from './materials.js';
 import { RELICS, relicLayer } from './progress.js';
 
@@ -25,6 +25,7 @@ export const IMPACT_CAP = 0.15;      // share of a seal's or gate's pool one cav
 export const ACTIVE_SECS = 60;       // how long the player counts as active after an input (tremors only then)
 export const PROP_WAIT = 10;         // seconds before a prop the mountain broke can be stood up again
 export const PROP_PULL = 60;         // strain a pulled prop leaves on the rock it held (and it is tagged controlled)
+export const ROOF_ROWS = 6;          // rows of the band above the one being dug that still strain (its roof)
 export const PROP_FLOOR = 1;         // props can be placed once this many floors are open
 
 export class Game {
@@ -86,11 +87,15 @@ export class Game {
     this.activeT = 0;
     this.tremor = { band: -1, t: -1, warn: 0 }; // band shaking, seconds to the next tremor (-1: none due), warning left
     this.impactDealt = new Map(); // cave-in id -> damage its slab has done to a seal or gate so far
-    // cave-ins: how fast rock strains at (bx, by). Only the band being dug (and, at half speed, the one above it)
-    // is measured; deeper rock strains faster; rock bolts slow it. 0 = not measured
+    // cave-ins: how fast rock strains at (bx, by). Only the band being dug (and, at half speed, the ROOF_ROWS rows
+    // over its first row, seal included: the floor of the band above, its roof) is measured; deeper rock strains faster; rock bolts slow it. 0 = not measured
+    this.roofK = -1;       // the floor roofRow was worked out for
+    this.roofRow = 0;      // the band above strains only from this row down (the ROOF_ROWS rows over the band being dug)
     this.rowBand = Uint8Array.from({ length: BH }, (_, by) => bandOfRow(by));
     this.strainMul = (bx, by) => {
-      const band = this.rowBand[by], k = this.floor, near = band === k ? 1 : band === k - 1 ? 0.5 : 0;
+      const band = this.rowBand[by], k = this.floor;
+      if (this.roofK !== k) { this.roofK = k; this.roofRow = this.bandRows(Math.min(k, FLOORS.length))[0] - ROOF_ROWS; }
+      const near = band === k ? 1 : band === k - 1 && by >= this.roofRow ? 0.5 : 0;
       if (!near) return 0;
       const stab = this.stab[band] ?? 1; // band stability S_k: 1 = steady
       return near * (1 + 0.5 * by / BH) * (1 + (1 - stab)) * (1 - 0.06 * Math.min(8, this.eco.level.bolts || 0));
@@ -326,10 +331,27 @@ export class Game {
     };
   }
 
-  /** Health pool of the seal of floor k: SEAL_POOL_MUL × the health of a block of the rock around it. */
+  /** Health pool of the seal of floor k: SEAL_SHARE of the health of all the rock its band began with (so a seal
+   *  takes about as long as a fixed share of digging its band, wherever the layers happen to meet). */
   sealMax(k) {
-    const row = FLOORS[k].row;
-    return SEAL_POOL_MUL * blockHp(this.gen.hostAt(W / 2, row * BLOCK + BLOCK / 2), row * BLOCK);
+    return Math.max(1, Math.round(SEAL_SHARE * this.bandHp(k)));
+  }
+
+  /** Total health of the rock band k was generated with (caves and liquid pockets left out). */
+  bandHp(k) {
+    const hp = (this.bandHps ||= []);
+    if (hp[k] !== undefined) return hp[k];
+    const g = this.gen, [top, bot] = this.bandRows(k), mask = this.bandMask(k);
+    let sum = 0, i = 0;
+    for (let bx = 1; bx < BW - 1; bx++) {
+      const x = bx * BLOCK, c = g.column(x).slice(), xc = x + BLOCK / 2;
+      for (let by = Math.max(top, k === 0 ? this.surfRow[bx] : 0); by < bot; by++, i++) {
+        if (!mask[i]) continue;
+        const yc = by * BLOCK + BLOCK / 2;
+        sum += blockHp(g.blockAt(xc, yc, c), yc);
+      }
+    }
+    return (hp[k] = sum);
   }
 
   /** The seal of floor k arms: from now on every hit on it drains its shared health pool. */

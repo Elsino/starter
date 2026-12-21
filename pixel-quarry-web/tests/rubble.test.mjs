@@ -4,10 +4,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newGame } from './helpers.mjs';
 import { Game } from '../src/core/game.js';
-import { looseFlags, looseFell, LOOSE_WILD } from '../src/core/field.js';
+import { looseFlags, looseFell, LOOSE_WILD, rubbleHp } from '../src/core/field.js';
 import {
   AIR, BEDROCK, GRASS, TOPSOIL, CLAY, STONE, DEEP, MAGMA, GOLD, WATER, RUBBLE, CLAY_RUBBLE, STONE_RUBBLE, DEEP_RUBBLE, MAGMA_RUBBLE,
-  RUBBLE_OF, FALLS, HP, VALUE, HARDNESS, isRubble, blockHp,
+  RUBBLE_OF, FALLS, HP, VALUE, HARDNESS, STRAIN, isRubble, blockHp,
 } from '../src/core/materials.js';
 import { BW, BLOCK } from '../src/config.js';
 
@@ -55,7 +55,7 @@ test('the rubble tiers: ids, falling, tier table, and never more value per hit t
   assert.ok(!isRubble(STONE) && !isRubble(GOLD) && !isRubble(16) && !isRubble(21));
 });
 
-test('a slab block lands as the rubble of its own rock: full health when wild, 60% when controlled; finds land whole', () => {
+test('a slab block lands as the rubble of its own rock: packed when wild, loose when controlled; finds land whole', () => {
   const g = box(), f = g.field;
   const cases = [[GRASS, RUBBLE], [TOPSOIL, RUBBLE], [CLAY, CLAY_RUBBLE], [STONE, STONE_RUBBLE], [DEEP, DEEP_RUBBLE], [MAGMA, MAGMA_RUBBLE], [GOLD, GOLD]];
   cases.forEach(([id], i) => {
@@ -73,7 +73,12 @@ test('a slab block lands as the rubble of its own rock: full health when wild, 6
       assert.equal(f.block(x, yl), rub, `${id} lands as ${rub}`);
       const hp = f.hp[c.ci][c.bi];
       if (id === GOLD) assert.equal(hp, blockHp(GOLD, (Y0 + 3) * BLOCK + 8) - 1, 'a find keeps its health');
-      else assert.equal(hp, Math.max(1, Math.round(blockHp(rub, yc) * (wild ? 1 : 0.6))), `${rub} health (${wild ? 'wild' : 'controlled'})`);
+      else {
+        const want = wild ? Math.min(blockHp(id, yc), blockHp(rub, yc) * STRAIN.PACKED) : blockHp(rub, yc) * STRAIN.LOOSE;
+        assert.equal(hp, Math.max(1, Math.round(want)), `${rub} health (${wild ? 'wild' : 'controlled'})`);
+        assert.equal(hp, rubbleHp(id, rub, yc, wild));
+        assert.ok(hp <= blockHp(id, yc), 'never tougher than the rock it came from');
+      }
       assert.equal(f.block(x, Y0 + 3), AIR);
     }
   });
@@ -117,9 +122,9 @@ test('a ceiling that strains past FAIL caves in and leaves rubble of the ceiling
     if (id === STONE_RUBBLE) {
       rubble++;
       const c = f.chunkOf(x, y);
-      // wild: full health for the row it landed on (the heap climbs above the gap as the shaft caves in upward)
+      // wild: packed for the row it landed on (the heap climbs above the gap as the shaft caves in upward)
       const hp = f.hp[c.ci][c.bi];
-      assert.ok(hp >= blockHp(STONE_RUBBLE, Y0 * BLOCK) && hp <= blockHp(STONE_RUBBLE, y * BLOCK + BLOCK), `wild: full health (${hp} at ${x},${y})`);
+      assert.ok(hp >= rubbleHp(STONE, STONE_RUBBLE, Y0 * BLOCK, true) && hp <= rubbleHp(STONE, STONE_RUBBLE, y * BLOCK + BLOCK, true), `wild: packed (${hp} at ${x},${y})`);
     }
   }
   assert.ok(rubble >= 5, `the slab landed as stone rubble (${rubble})`);
@@ -173,8 +178,8 @@ test('falling slab blocks survive a save', () => {
   for (let t = 0; t < 200 && h.field.loose.size; t++) h.field.settle();
   const yl = Y1 - 1, hpAt = (i) => { const c = h.field.chunkOf(x + i, yl); return h.field.hp[c.ci][c.bi]; };
   for (let i = 0; i < 3; i++) assert.equal(h.field.block(x + i, yl), CLAY_RUBBLE);
-  const full = blockHp(CLAY_RUBBLE, yl * BLOCK + 8);
-  assert.deepEqual([hpAt(0), hpAt(1), hpAt(2)], [full, Math.max(1, Math.round(full * 0.6)), full]);
+  const yc = yl * BLOCK + 8, packed = rubbleHp(CLAY, CLAY_RUBBLE, yc, true), loose = rubbleHp(CLAY, CLAY_RUBBLE, yc, false);
+  assert.deepEqual([hpAt(0), hpAt(1), hpAt(2)], [packed, loose, packed]);
   // a save from before slabs were saved (no loose) and junk entries both load
   const old = { ...snap }; delete old.loose;
   assert.doesNotThrow(() => { const o = new Game(11); o.restore(old); });

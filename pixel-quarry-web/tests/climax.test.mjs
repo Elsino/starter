@@ -108,26 +108,33 @@ test('a tremor is the last straw only for rock that already glowed; weapons stop
   const g = newGame(5), f = g.field, R = 160;
   arena(f, R - 3);
   dig(f, [50, 51], R + 1);              // a 2-wide gap: stone holds it (over < 1), it never strains by itself
-  dig(f, [70, 71], R + 1);
-  const run = (k, v) => { for (const x of [k, k + 1]) { f.strain[R * BW + x] = v; f.creakAt[R * BW + x] = 1; } };
+  dig(f, range(60, 69), R + 1);         // 10-wide gaps: over 1.125, they strain slowly
+  dig(f, range(80, 89), R + 1);
+  const run = (xs, v) => { for (const x of xs) { f.strain[R * BW + x] = v; f.creakAt[R * BW + x] = 1; } };
   f.tick = 1000;
-  run(50, 230); run(70, 120);
-  // a weapon's shock: 230 + 35 stops at 254, and the stable ceiling holds there
+  run([50, 51], 230); run(range(60, 69), 230); run(range(80, 89), 120);
+  // a weapon's shock: 230 + 35 stops at 254
   f.shockRows(R - 3, R + 2, 35);
   assert.equal(f.strain[R * BW + 50], STRAIN.SHOCK_CAP);
-  assert.equal(f.strain[R * BW + 70], 155);
+  assert.equal(f.strain[R * BW + 60], STRAIN.SHOCK_CAP);
+  assert.equal(f.strain[R * BW + 80], 155);
+  // the stable ceiling never comes down, it eases off (25/s)
   for (let i = 0; i < 40; i++) { f.strainStep(null, () => 1); f.settle(); }
-  assert.equal(f.drops.filter((d) => d.y < 176 * BLOCK).length, 0, 'never brought down by a weapon');
+  assert.equal(f.drops.filter((d) => d.x < 55 * BLOCK).length, 0, 'never brought down by a weapon');
   assert.equal(f.block(50, R), STONE);
-  // a tremor: the glowing run fails, the faint one only strains more
-  f.drops.length = 0;
+  assert.ok(f.strain[R * BW + 50] < STRAIN.SHOCK_CAP - 40, `it eases off (${f.strain[R * BW + 50]})`);
+  // a tremor: the glowing over-span run fails, the faint one only strains more (a fresh copy of the arena: the
+  // over-span runs above came down on their own meanwhile)
+  arena(f, R - 3);
+  dig(f, range(60, 69), R + 1); dig(f, range(80, 89), R + 1);
+  run(range(60, 69), 230); run(range(80, 89), 120);
   f.shockRows(R - 3, R + 2, 35, STRAIN.FAIL);
-  assert.equal(f.strain[R * BW + 50], STRAIN.FAIL);
-  assert.equal(f.strain[R * BW + 70], 190);
+  assert.equal(f.strain[R * BW + 60], STRAIN.FAIL);
+  assert.equal(f.strain[R * BW + 80], 155);
   f.strainStep(null, () => 1);
-  const d = f.drops.find((x) => x.x < 60 * BLOCK);
+  const d = f.drops.find((x) => x.x > 58 * BLOCK && x.x < 72 * BLOCK);
   assert.ok(d && d.tremor, 'the glowing run gave way, a tremor failure');
-  assert.ok(!f.drops.some((x) => x.x > 65 * BLOCK), 'the faint one holds');
+  assert.ok(!f.drops.some((x) => x.x > 75 * BLOCK), 'the faint one holds');
 });
 
 test('shocks only load rock that can hang; strainStep forgets what is not part of a structure', () => {
@@ -304,15 +311,15 @@ test('the tremor clock is saved; an older save without it starts over', () => {
 test('a tremor never finishes glowing rock that is still in the fog', () => {
   const g = newGame(5), f = g.field, R = 160;
   arena(f, R - 3);
-  dig(f, [50, 51], R + 1);
-  dig(f, [70, 71], R + 1);
-  for (const x of [50, 51, 70, 71]) { f.strain[R * BW + x] = 230; f.creakAt[R * BW + x] = 1; f.seen[R * BW + x] = 1; }
-  f.seen[R * BW + 70] = 0; f.seen[R * BW + 71] = 0;   // never seen: the player could not see it glow
+  dig(f, range(50, 59), R + 1);         // two over-span runs (10 wide: over 1.125)
+  dig(f, range(70, 79), R + 1);
+  for (const x of [...range(50, 59), ...range(70, 79)]) { f.strain[R * BW + x] = 230; f.creakAt[R * BW + x] = 1; f.seen[R * BW + x] = 1; }
+  for (const x of range(70, 79)) f.seen[R * BW + x] = 0;   // never seen: the player could not see it glow
   f.tick = 1000;
   f.shockRows(R - 3, R + 2, 35, STRAIN.FAIL);
   assert.equal(f.strain[R * BW + 50], STRAIN.FAIL);
   assert.equal(f.strain[R * BW + 70], STRAIN.SHOCK_CAP);
   f.strainStep(null, () => 1);
-  assert.ok(f.drops.some((x) => x.x < 60 * BLOCK), 'the seen run gave way');
+  assert.ok(f.drops.some((x) => x.x < 62 * BLOCK), 'the seen run gave way');
   assert.ok(!f.drops.some((x) => x.x > 65 * BLOCK), 'the one in the fog holds');
 });
